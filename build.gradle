@@ -67,12 +67,3 @@ publishing {
 		}
 	}
 }
-
-// Test runs start from a fresh directory. Mute the game and use OpenGL: some drivers
-// lose the Vulkan device on 26.4's GUI blur pass.
-tasks.named('runClientGameTest') {
-	doFirst {
-		workingDir.mkdirs()
-		new File(workingDir, 'options.txt').text = 'preferredGraphicsBackend:"opengl"\nsoundCategory_master:0.0\n'
-	}
-}

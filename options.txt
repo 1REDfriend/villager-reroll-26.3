@@ -1,2 +1,0 @@
-preferredGraphicsBackend:"opengl"
-soundCategory_master:0.0
