@@ -15,5 +15,8 @@ public enum RerollState {
     BREAK_LECTERN,
     WAIT_BREAK_COMPLETE,
     WAIT_BEFORE_RETRY,
+    WAIT_FOR_PICKUP,
+    WALK_TO_ITEM,
+    WALK_BACK,
     ERROR
 }

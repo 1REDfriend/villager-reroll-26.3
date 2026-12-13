@@ -143,6 +143,12 @@ public class RerollerConfigScreen {
                                 .build()
                         )
 
+                        .option(Option.<Boolean>createBuilder()
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "option.auto_pickup"))
+                                .description(OptionDescription.of(Component.translatable(VillagerRerollClient.PREFIX + "option.auto_pickup.desc")))
+                                .binding(true, () -> cfg.autoPickup, value -> cfg.autoPickup = value)
+                                .controller(TickBoxControllerBuilder::create).build())
+
                         .build()
                 )
 
@@ -162,6 +168,12 @@ public class RerollerConfigScreen {
                                 .controller(TickBoxControllerBuilder::create)
                                 .build()
                         )
+
+                        .option(Option.<Boolean>createBuilder()
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "option.highlight"))
+                                .description(OptionDescription.of(Component.translatable(VillagerRerollClient.PREFIX + "option.highlight.desc")))
+                                .binding(true, () -> cfg.highlightVillager, value -> cfg.highlightVillager = value)
+                                .controller(TickBoxControllerBuilder::create).build())
 
                         .option(Option.<Boolean>createBuilder()
                                 .name(Component.translatable(VillagerRerollClient.PREFIX + "hud.details"))

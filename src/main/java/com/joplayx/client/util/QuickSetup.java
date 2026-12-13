@@ -17,6 +17,7 @@ public final class QuickSetup {
     private static int entityId=-1, highlightTicks;
     private static BlockPos highlightPos;
     public static boolean hasSelection() { return selected!=null; }
+    public static int selectedEntityId() { return entityId; }
     public static Villager selected(Minecraft mc) {
         if(mc.level==null||mc.level!=selectedWorld) return null;
         var e=mc.level.getEntity(entityId);

@@ -31,6 +31,23 @@ public class RerollController {
     private Workstation workstation = Workstation.LECTERN;
     private BlockPos workstationPos;
 
+    // Auto-pickup walk. Sneaking moves ~1.3 blocks/s, so 200 ticks covers ~13 blocks.
+    private static final int MAX_WALK_TICKS = 200, PICKUP_GRACE_TICKS = 30;
+    private static final double HOME_TOLERANCE = 0.2, ITEM_SEARCH_RADIUS = 6.0;
+    private int walkTicks, walkItemId = -1;
+    private Vec3 homePos;
+    private float homeYaw, homePitch;
+
+    /** The villager to outline: the confirmed selection, otherwise the one being rerolled. */
+    public int highlightedEntityId() {
+        if (QuickSetup.hasSelection()) return QuickSetup.selectedEntityId();
+        return running() || state == RerollState.FOUND ? targetEntityId : -1;
+    }
+    public Workstation workstation() { return workstation; }
+    private boolean walking() {
+        return state == RerollState.WALK_TO_ITEM || state == RerollState.WALK_BACK || state == RerollState.WAIT_FOR_PICKUP;
+    }
+
     public void clearVillagerSelection() { targetUuid=null;targetEntityId=-1; }
     public RerollState getState() { return state; }
     public String getStatusMessage() { return Text.str(statusKey, statusArgs); }
@@ -101,6 +118,8 @@ public class RerollController {
         setState(RerollState.PRE_CHECK, "session.resuming", 2);
     }
     private void pause(Minecraft client, String key, Object... args) {
+        // Never leave forward/sneak held down after a stop mid-walk.
+        if (state == RerollState.WALK_TO_ITEM || state == RerollState.WALK_BACK) releaseMovement(client);
         if (client.gameMode != null) client.gameMode.stopDestroyBlock();
         OffersStore.clear();
         setState(RerollState.PAUSED, key, 0, args);
@@ -142,7 +161,7 @@ public class RerollController {
         var player = client.player;
         var level = client.level;
         var cfg = RerollerConfig.get();
-        if (state != RerollState.PRE_CHECK && (target(level) == null
+        if (state != RerollState.PRE_CHECK && !walking() && (target(level) == null
                 || target(level).position().distanceToSqr(player.position()) > 36)) {
             pause(client, "error.villager_disappeared"); return;
         }
@@ -173,11 +192,10 @@ public class RerollController {
                     pause(client, "error.position_blocked"); return;
                 }
                 if (level.getBlockState(workstationPos).isAir()) {
-                    if (!HotbarUtil.hasItemInHotbar(player, workstation.block.asItem())) {
-                        pause(client, "error.no_lecterns", workstation.block.getName()); return;
-                    }
-                    HotbarUtil.selectItem(player, workstation.block.asItem());
-                    client.gameMode.useItemOn(player, InteractionHand.MAIN_HAND,
+                    // Hotbar, offhand or main inventory; deeper stacks are swapped into the hotbar.
+                    var hand = HotbarUtil.prepare(client, player, workstation.block.asItem());
+                    if (hand == null) { pause(client, "error.no_lecterns", workstation.block.getName()); return; }
+                    client.gameMode.useItemOn(player, hand,
                             new BlockHitResult(Vec3.atBottomCenterOf(workstationPos), Direction.UP, workstationPos.below(), false));
                 }
                 waitTicks = 0;
@@ -259,10 +277,80 @@ public class RerollController {
             }
             case WAIT_BEFORE_RETRY, WAIT_BREAK_COMPLETE -> {
                 // Trades only change once the villager loses its job. Otherwise the same offers come back.
-                if (profession(target(level)).equals("none")) setState(RerollState.PLACE_LECTERN, "status.attempt", 0, stats.attempts() + 1);
+                if (profession(target(level)).equals("none")) {
+                    if (HotbarUtil.find(player, workstation.block.asItem()) != HotbarUtil.Location.NONE)
+                        setState(RerollState.PLACE_LECTERN, "status.attempt", 0, stats.attempts() + 1);
+                    else { waitTicks = 0; setState(RerollState.WAIT_FOR_PICKUP, "status.waiting_pickup", 0); }
+                }
                 else if (++waitTicks >= 200) pause(client, "session.job_kept");
+            }
+            case WAIT_FOR_PICKUP -> {
+                // In survival the broken block drops as an item; give vanilla pickup a moment first.
+                if (HotbarUtil.find(player, workstation.block.asItem()) != HotbarUtil.Location.NONE) {
+                    setState(RerollState.PLACE_LECTERN, "status.attempt", 0, stats.attempts() + 1); return;
+                }
+                if (++waitTicks < PICKUP_GRACE_TICKS) return;
+                var dropped = findDropped(player, level);
+                if (dropped == null) { pause(client, "error.no_lecterns", workstation.block.getName()); return; }
+                if (!cfg.autoPickup) { pause(client, "pickup.out_of_range", workstation.block.getName()); return; }
+                homePos = player.position(); homeYaw = player.getYRot(); homePitch = player.getXRot();
+                walkItemId = dropped.getId(); walkTicks = 0;
+                setState(RerollState.WALK_TO_ITEM, "status.walking_to_item", 0, workstation.block.getName());
+            }
+            case WALK_TO_ITEM -> {
+                if (HotbarUtil.find(player, workstation.block.asItem()) != HotbarUtil.Location.NONE) {
+                    walkTicks = 0; setState(RerollState.WALK_BACK, "status.walking_back", 0); return;
+                }
+                var item = level.getEntity(walkItemId);
+                if (!(item instanceof net.minecraft.world.entity.item.ItemEntity) || !item.isAlive()) {
+                    var other = findDropped(player, level); // picked up by something else, merged or despawned
+                    if (other == null) { pause(client, "pickup.item_gone"); return; }
+                    walkItemId = other.getId(); item = other;
+                }
+                if (++walkTicks > MAX_WALK_TICKS) { pause(client, "pickup.unreachable"); return; }
+                walkToward(client, player, item.position(), 0.0);
+            }
+            case WALK_BACK -> {
+                if (++walkTicks > MAX_WALK_TICKS) { pause(client, "pickup.cannot_return"); return; }
+                if (walkToward(client, player, homePos, HOME_TOLERANCE)) {
+                    releaseMovement(client);
+                    player.setYRot(homeYaw); player.setYHeadRot(homeYaw); player.setXRot(homePitch);
+                    // Let momentum settle before placing again.
+                    setState(RerollState.PLACE_LECTERN, "status.attempt", 10, stats.attempts() + 1);
+                }
             }
             default -> pause(client, "error.unknown_state", state);
         }
+    }
+
+    /** The dropped workstation item nearest the player, searched around the workstation spot. */
+    private net.minecraft.world.entity.item.ItemEntity findDropped(LocalPlayer player, ClientLevel level) {
+        if (workstationPos == null) return null;
+        var item = workstation.block.asItem();
+        return level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(workstationPos).inflate(ITEM_SEARCH_RADIUS),
+                        e -> e.isAlive() && HotbarUtil.matches(e.getItem(), item))
+                .stream().min(Comparator.comparingDouble(e -> e.distanceToSqr(player))).orElse(null);
+    }
+
+    /**
+     * Faces the target and holds forward + sneak. Sneaking keeps the walk slow enough to
+     * stop on the spot and keeps the player from walking off ledges. Jumps over a one-block
+     * step. Returns true once within tolerance horizontally.
+     */
+    private boolean walkToward(Minecraft client, LocalPlayer player, Vec3 target, double tolerance) {
+        double dx = target.x - player.getX(), dz = target.z - player.getZ();
+        if (Math.sqrt(dx * dx + dz * dz) <= tolerance) return true;
+        float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
+        player.setYRot(yaw); player.setYHeadRot(yaw);
+        client.options.keyUp.setDown(true);
+        client.options.keyShift.setDown(true);
+        client.options.keyJump.setDown(player.horizontalCollision && player.onGround());
+        return false;
+    }
+
+    private void releaseMovement(Minecraft client) {
+        client.options.keyUp.setDown(false);
+        client.options.keyShift.setDown(false);
+        client.options.keyJump.setDown(false);
     }
 }

@@ -35,6 +35,8 @@ public class VillagerRerollClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		RerollerConfig.load();
         com.joplayx.client.util.MerchantSearch.register();
+        net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register(
+                com.joplayx.client.command.RerollCommands::register);
 
 		// J — Start / Stop
 		startStopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -75,6 +77,7 @@ public class VillagerRerollClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (nextHudPageKey.consumeClick()) RerollerHud.nextPage();
 			com.joplayx.client.util.QuickSetup.tick(client);
+            com.joplayx.client.command.RerollCommands.tick(client);
             com.joplayx.client.util.MerchantSearch.tick(client);
             if (client.player == null) { CONTROLLER.onDisconnect(client); return; }
 

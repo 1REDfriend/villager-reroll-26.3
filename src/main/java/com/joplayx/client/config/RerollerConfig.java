@@ -76,6 +76,10 @@ public class RerollerConfig {
         public double hudScaleX = 1.0;
         public double hudScaleY = 1.0;
         public boolean hudSnap = false;
+        // Walk to a workstation item that dropped out of pickup range, then walk back.
+        public boolean autoPickup = true;
+        // Outline the villager being rerolled (client-side glow only).
+        public boolean highlightVillager = true;
 
         // Lectern position stored as separate ints so YACL can edit them directly
         // Integer.MIN_VALUE means "not set"
