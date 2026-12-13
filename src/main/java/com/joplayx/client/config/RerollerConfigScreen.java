@@ -1,8 +1,6 @@
 package com.joplayx.client.config;
 
 import dev.isxander.yacl3.api.*;
-import dev.isxander.yacl3.api.controller.EnumControllerBuilder;
-import dev.isxander.yacl3.api.controller.FloatSliderControllerBuilder;
 import dev.isxander.yacl3.api.controller.IntegerFieldControllerBuilder;
 import dev.isxander.yacl3.api.controller.IntegerSliderControllerBuilder;
 import dev.isxander.yacl3.api.controller.TickBoxControllerBuilder;
@@ -19,58 +17,49 @@ public class RerollerConfigScreen {
         Minecraft mc = Minecraft.getInstance();
 
         return YetAnotherConfigLib.createBuilder()
-                .title(Component.literal("Villager Trade Reroller"))
+                .title(Component.translatable(VillagerRerollClient.PREFIX + "screen.title"))
                 .save(RerollerConfig::save)
 
                 // -------------------------------------------------------
                 // Category 1: Lectern Setup
                 // -------------------------------------------------------
                 .category(ConfigCategory.createBuilder()
-                        .name(Component.literal("Lectern Setup"))
-                        .tooltip(Component.literal(
-                                "Set the block position where the mod will place and break the lectern.\n\n" +
-                                "Stand on the block, then click 'Use My Position'.\n" +
-                                "Or type the coordinates manually below."
-                        ))
+                        .name(Component.translatable(VillagerRerollClient.PREFIX + "category.lectern_setup"))
+                        .tooltip(Component.translatable(VillagerRerollClient.PREFIX + "category.lectern_setup.tooltip"))
 
-                        // "Use My Position" button — sets X/Y/Z to player's feet position
+                        // "Use My Position" button
                         .option(ButtonOption.createBuilder()
-                                .name(Component.literal("Use My Position"))
-                                .description(OptionDescription.of(Component.literal(
-                                "Sets the lectern position to the block you are currently looking at."
-                                + "\n\nAim your crosshair at the block where you want"
-                                + "\nthe lectern placed, then click this button."
-                                  + "\n\nOr press " + VillagerRerollClient.setPositionKey.getTranslatedKeyMessage().getString() + " in-game while looking at the block."
-				)))
-                                .text(Component.literal(
-                                        mc.player != null
-                                        ? "Set to current position (" +
-                                          (int) mc.player.getX() + ", " +
-                                          (int) mc.player.getY() + ", " +
-                                          (int) mc.player.getZ() + ")"
-                                        : "Set to current position"
-                                ))
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "button.use_my_position"))
+                                .description(OptionDescription.of(Component.translatable(
+                                    VillagerRerollClient.PREFIX + "button.use_my_position.desc",
+                                    VillagerRerollClient.setPositionKey.getTranslatedKeyMessage().getString()
+                                )))
+                                .text(Component.translatable(VillagerRerollClient.PREFIX + "button.use_my_position.set.no_pos"))
                                 .action((screen, opt) -> {
-                                    if (mc.player == null) return;
-                                    String message = VillagerRerollClient.setLecternFromCrosshair(mc);
-                                    if (cfg.hasLecternPos()) mc.gui.setScreen(create(parent));
-                                    mc.player.sendSystemMessage(Component.literal(message));
-                                })
+                                if (mc.player != null && mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult blockHit) {
+                                BlockPos pos = blockHit.getBlockPos();
+                                cfg.setLecternPos(pos);
+                                RerollerConfig.save();
+                                mc.gui.setScreen(create(parent));
+                                } else if (mc.player != null) {
+                                 mc.player.sendSystemMessage(Component.translatable(
+                                    VillagerRerollClient.PREFIX + "chat.aim_first"
+							));
+						}
+					})
                                 .build()
                         )
 
                         // "Clear Position" button
                         .option(ButtonOption.createBuilder()
-                                .name(Component.literal("Clear Position"))
-                                .description(OptionDescription.of(Component.literal(
-                                        "Clears the saved lectern position.\n" +
-                                        "The reroller will not start until a new position is set."
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "button.clear_position"))
+                                .description(OptionDescription.of(Component.translatable(
+                                        VillagerRerollClient.PREFIX + "button.clear_position.desc"
                                 )))
-                                .text(Component.literal(
-                                        cfg.hasLecternPos()
-                                        ? "Currently: " + cfg.lecternPosString()
-                                        : "Not set"
-                                ))
+                                .text(cfg.hasLecternPos()
+                                        ? Component.translatable(VillagerRerollClient.PREFIX + "button.clear_position.current", cfg.lecternPosString())
+                                        : Component.translatable(VillagerRerollClient.PREFIX + "button.clear_position.not_set")
+                                )
                                 .action((screen, opt) -> {
                                     cfg.clearLecternPos();
                                     RerollerConfig.save();
@@ -81,10 +70,9 @@ public class RerollerConfigScreen {
 
                         // Manual X input
                         .option(Option.<Integer>createBuilder()
-                                .name(Component.literal("Lectern X"))
-                                .description(OptionDescription.of(Component.literal(
-                                        "X coordinate of the lectern position.\n" +
-                                        "Press F3 in-game to see your coordinates."
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "option.lectern_x"))
+                                .description(OptionDescription.of(Component.translatable(
+                                        VillagerRerollClient.PREFIX + "option.lectern_x.desc"
                                 )))
                                 .binding(
                                         0,
@@ -97,10 +85,9 @@ public class RerollerConfigScreen {
 
                         // Manual Y input
                         .option(Option.<Integer>createBuilder()
-                                .name(Component.literal("Lectern Y"))
-                                .description(OptionDescription.of(Component.literal(
-                                        "Y coordinate of the lectern position.\n" +
-                                        "Press F3 in-game to see your coordinates."
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "option.lectern_y"))
+                                .description(OptionDescription.of(Component.translatable(
+                                        VillagerRerollClient.PREFIX + "option.lectern_y.desc"
                                 )))
                                 .binding(
                                         64,
@@ -113,10 +100,9 @@ public class RerollerConfigScreen {
 
                         // Manual Z input
                         .option(Option.<Integer>createBuilder()
-                                .name(Component.literal("Lectern Z"))
-                                .description(OptionDescription.of(Component.literal(
-                                        "Z coordinate of the lectern position.\n" +
-                                        "Press F3 in-game to see your coordinates."
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "option.lectern_z"))
+                                .description(OptionDescription.of(Component.translatable(
+                                        VillagerRerollClient.PREFIX + "option.lectern_z.desc"
                                 )))
                                 .binding(
                                         0,
@@ -134,19 +120,13 @@ public class RerollerConfigScreen {
                 // Category 2: Timing
                 // -------------------------------------------------------
                 .category(ConfigCategory.createBuilder()
-                        .name(Component.literal("Timing"))
-                        .tooltip(Component.literal(
-                                "Adjust delays to make the reroller act human-like.\n" +
-                                "Increase these if your server desyncs or kicks you."
-                        ))
+                        .name(Component.translatable(VillagerRerollClient.PREFIX + "category.timing"))
+                        .tooltip(Component.translatable(VillagerRerollClient.PREFIX + "category.timing.tooltip"))
 
                         .option(Option.<Integer>createBuilder()
-                                .name(Component.literal("Close Screen Delay (ticks)"))
-                                .description(OptionDescription.of(Component.literal(
-                                        "How long to wait after closing the trade screen\n" +
-                                        "before breaking the lectern.\n\n" +
-                                        "20 ticks = 1 second. Default: 20.\n" +
-                                        "Increase this if the server seems to desync."
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "option.close_delay"))
+                                .description(OptionDescription.of(Component.translatable(
+                                        VillagerRerollClient.PREFIX + "option.close_delay.desc"
                                 )))
                                 .binding(20, () -> cfg.closeDelayTicks, val -> cfg.closeDelayTicks = val)
                                 .controller(opt -> IntegerSliderControllerBuilder.create(opt).range(5, 100).step(5))
@@ -154,39 +134,12 @@ public class RerollerConfigScreen {
                         )
 
                         .option(Option.<Integer>createBuilder()
-                                .name(Component.literal("Retry Delay (ticks)"))
-                                .description(OptionDescription.of(Component.literal(
-                                        "How long to wait after breaking the lectern\n" +
-                                        "before placing a new one.\n\n" +
-                                        "20 ticks = 1 second. Default: 40.\n" +
-                                        "Increase this on laggier servers."
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "option.retry_delay"))
+                                .description(OptionDescription.of(Component.translatable(
+                                        VillagerRerollClient.PREFIX + "option.retry_delay.desc"
                                 )))
                                 .binding(40, () -> cfg.retryDelayTicks, val -> cfg.retryDelayTicks = val)
                                 .controller(opt -> IntegerSliderControllerBuilder.create(opt).range(10, 200).step(10))
-                                .build()
-                        )
-
-                        .option(Option.<Boolean>createBuilder()
-                                .name(Component.literal("Walk To Pick Up Lectern"))
-                                .description(OptionDescription.of(Component.literal(
-                                        "If the broken lectern lands out of pickup range, walk over\n" +
-                                        "(sneaking, so you can't fall off edges), pick it up, then\n" +
-                                        "walk back to where you were standing.\n\n" +
-                                        "Default: on. Command: /reroll pickup true|false"
-                                )))
-                                .binding(true, () -> cfg.autoPickup, val -> cfg.autoPickup = val)
-                                .controller(TickBoxControllerBuilder::create)
-                                .build()
-                        )
-
-                        .option(Option.<Integer>createBuilder()
-                                .name(Component.literal("Villager Search Radius"))
-                                .description(OptionDescription.of(Component.literal(
-                                        "How far to look for the nearest villager when none is selected.\n\n" +
-                                        "Default: 6 blocks. Command: /reroll radius <1-16>"
-                                )))
-                                .binding(6, () -> cfg.searchRadius, val -> cfg.searchRadius = val)
-                                .controller(opt -> IntegerSliderControllerBuilder.create(opt).range(1, 16).step(1))
                                 .build()
                         )
 
@@ -197,67 +150,42 @@ public class RerollerConfigScreen {
                 // Category 3: Display
                 // -------------------------------------------------------
                 .category(ConfigCategory.createBuilder()
-                        .name(Component.literal("Display"))
-                        .tooltip(Component.literal("HUD and overlay settings."))
+                        .name(Component.translatable(VillagerRerollClient.PREFIX + "category.display"))
+                        .tooltip(Component.translatable(VillagerRerollClient.PREFIX + "category.display.tooltip"))
 
                         .option(Option.<Boolean>createBuilder()
-                                .name(Component.literal("Show HUD Overlay"))
-                                .description(OptionDescription.of(Component.literal(
-                                        "Show the status overlay while the reroller is running.\n\n" +
-                                        "Displays: status, target, attempt count, last trade seen.\n" +
-                                        "Default: on. Command: /reroll hud on|off"
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "option.hud_overlay"))
+                                .description(OptionDescription.of(Component.translatable(
+                                        VillagerRerollClient.PREFIX + "option.hud_overlay.desc"
                                 )))
                                 .binding(true, () -> cfg.hudEnabled, val -> cfg.hudEnabled = val)
                                 .controller(TickBoxControllerBuilder::create)
                                 .build()
                         )
 
-                        .option(Option.<Float>createBuilder()
-                                .name(Component.literal("HUD Scale"))
-                                .description(OptionDescription.of(Component.literal(
-                                        "Size of the HUD overlay.\n\n" +
-                                        "Default: 1.0. Command: /reroll hud scale <0.5-2.0>"
-                                )))
-                                .binding(1.0f, () -> cfg.hudScale, val -> cfg.hudScale = val)
-                                .controller(opt -> FloatSliderControllerBuilder.create(opt)
-                                        .range(RerollerConfig.MIN_HUD_SCALE, RerollerConfig.MAX_HUD_SCALE)
-                                        .step(0.05f))
-                                .build()
-                        )
-
-                        .option(Option.<RerollerConfig.HudCorner>createBuilder()
-                                .name(Component.literal("HUD Position"))
-                                .description(OptionDescription.of(Component.literal(
-                                        "Which edge/corner of the screen the HUD sits in.\n\n" +
-                                        "Default: MIDDLE_LEFT. Command: /reroll hud pos <corner>"
-                                )))
-                                .binding(RerollerConfig.HudCorner.MIDDLE_LEFT, () -> cfg.hudCorner, val -> cfg.hudCorner = val)
-                                .controller(opt -> EnumControllerBuilder.create(opt).enumClass(RerollerConfig.HudCorner.class))
-                                .build()
-                        )
+                        .option(Option.<Boolean>createBuilder()
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "hud.details"))
+                                .description(OptionDescription.of(Component.translatable(VillagerRerollClient.PREFIX + "hud.details.desc")))
+                                .binding(false, () -> cfg.hudDetails, value -> cfg.hudDetails = value)
+                                .controller(TickBoxControllerBuilder::create).build())
 
                         .option(Option.<Boolean>createBuilder()
-                                .name(Component.literal("Compact HUD"))
-                                .description(OptionDescription.of(Component.literal(
-                                        "Show only a single status line instead of the full panel.\n\n" +
-                                        "Default: off. Command: /reroll hud compact true|false"
-                                )))
-                                .binding(false, () -> cfg.hudCompact, val -> cfg.hudCompact = val)
-                                .controller(TickBoxControllerBuilder::create)
-                                .build()
-                        )
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "notification.sound"))
+                                .description(OptionDescription.of(Component.translatable(VillagerRerollClient.PREFIX + "notification.sound.desc")))
+                                .binding(true, () -> cfg.foundSoundEnabled, value -> cfg.foundSoundEnabled = value)
+                                .controller(TickBoxControllerBuilder::create).build())
 
                         .option(Option.<Boolean>createBuilder()
-                                .name(Component.literal("Outline Selected Villager"))
-                                .description(OptionDescription.of(Component.literal(
-                                        "Draw a glowing outline around the villager you selected.\n" +
-                                        "Only visible to you.\n\n" +
-                                        "Default: on. Command: /reroll highlight true|false"
-                                )))
-                                .binding(true, () -> cfg.highlightVillager, val -> cfg.highlightVillager = val)
-                                .controller(TickBoxControllerBuilder::create)
-                                .build()
-                        )
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "notification.toast"))
+                                .description(OptionDescription.of(Component.translatable(VillagerRerollClient.PREFIX + "notification.toast.desc")))
+                                .binding(true, () -> cfg.foundToastEnabled, value -> cfg.foundToastEnabled = value)
+                                .controller(TickBoxControllerBuilder::create).build())
+
+                        .option(ButtonOption.createBuilder()
+                                .name(Component.translatable(VillagerRerollClient.PREFIX + "hud.move"))
+                                .text(Component.translatable(VillagerRerollClient.PREFIX + "hud.move"))
+                                .action((screen, opt) -> mc.gui.setScreen(new HudPositionScreen(screen)))
+                                .build())
 
                         .build()
                 )

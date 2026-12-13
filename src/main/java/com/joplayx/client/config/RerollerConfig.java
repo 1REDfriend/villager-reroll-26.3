@@ -1,6 +1,7 @@
 package com.joplayx.client.config;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
 import com.google.gson.GsonBuilder;
 import com.joplayx.VillagerReroll;
 import net.fabricmc.loader.api.FabricLoader;
@@ -8,7 +9,6 @@ import net.minecraft.core.BlockPos;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -20,9 +20,6 @@ public class RerollerConfig {
     private static final Path CONFIG_PATH = FabricLoader.getInstance()
             .getConfigDir().resolve("villager-reroll.json");
 
-    public static final float MIN_HUD_SCALE = 0.5f;
-    public static final float MAX_HUD_SCALE = 2.0f;
-
     private static Config instance = new Config();
 
     public static Config get() { return instance; }
@@ -32,10 +29,23 @@ public class RerollerConfig {
             try (Reader reader = Files.newBufferedReader(CONFIG_PATH)) {
                 instance = GSON.fromJson(reader, Config.class);
                 if (instance == null) instance = new Config();
-                instance.sanitize();
+                if (instance.targets == null) instance.targets = new ArrayList<>();
+                instance.targets.removeIf(java.util.Objects::isNull);
+                instance.targets.forEach(SearchTarget::normalize);
+                instance.hudScale = Double.isFinite(instance.hudScale) ? Math.clamp(instance.hudScale, 0.5, 1.5) : 1.0;
+                instance.hudScaleX = com.joplayx.client.hud.RerollerHud.validScale(instance.hudScaleX);
+                instance.hudScaleY = com.joplayx.client.hud.RerollerHud.validScale(instance.hudScaleY);
+                if (instance.workstation == null) instance.workstation = "lectern";
+                if (instance.wishlists == null) instance.wishlists = new ArrayList<>();
+                instance.wishlists.removeIf(p -> p == null || p.targets == null || p.name == null);
                 VillagerReroll.LOGGER.info("[Reroller] Config loaded.");
-            } catch (IOException e) {
+            } catch (IOException | JsonParseException e) {
                 VillagerReroll.LOGGER.error("[Reroller] Failed to load config.", e);
+                try {
+                    VillagerReroll.LOGGER.warn("[Reroller] Kept the unreadable config as {}.", ConfigFiles.backup(CONFIG_PATH));
+                } catch (IOException backupError) {
+                    VillagerReroll.LOGGER.error("[Reroller] Failed to keep the unreadable config.", backupError);
+                }
                 instance = new Config();
             }
         } else {
@@ -45,8 +55,9 @@ public class RerollerConfig {
     }
 
     public static void save() {
-        try (Writer writer = Files.newBufferedWriter(CONFIG_PATH)) {
-            GSON.toJson(instance, writer);
+        try {
+            Files.createDirectories(CONFIG_PATH.getParent());
+            ConfigFiles.replace(CONFIG_PATH, GSON.toJson(instance));
             VillagerReroll.LOGGER.info("[Reroller] Config saved.");
         } catch (IOException e) {
             VillagerReroll.LOGGER.error("[Reroller] Failed to save config.", e);
@@ -54,9 +65,17 @@ public class RerollerConfig {
     }
 
     public static class Config {
-        // Every enchantment the reroller must find on ONE villager's trades
-        // simultaneously before it stops. All of them, not just the first match.
+        // Any active search may stop the reroller. Results remain until explicitly reset.
         public List<EnchantTarget> targets = new ArrayList<>();
+        public String workstation = "lectern";
+        public List<WishlistStore.Wishlist> wishlists = new ArrayList<>();
+        public boolean foundSoundEnabled = true;
+        public boolean foundToastEnabled = true;
+        public boolean hudDetails = false;
+        public double hudScale = 1.0;
+        public double hudScaleX = 1.0;
+        public double hudScaleY = 1.0;
+        public boolean hudSnap = false;
 
         // Lectern position stored as separate ints so YACL can edit them directly
         // Integer.MIN_VALUE means "not set"
@@ -68,31 +87,11 @@ public class RerollerConfig {
         public int closeDelayTicks = 20;
         public int retryDelayTicks = 40;
 
-        // Villager search radius (blocks) used when no villager has been selected
-        public int searchRadius = 6;
-
         // Display
         public boolean hudEnabled = true;
-        public float hudScale = 1.0f;
-        public HudCorner hudCorner = HudCorner.MIDDLE_LEFT;
-        public boolean hudCompact = false;
-        public boolean highlightVillager = true;
-
-        // Walk over to a lectern that dropped out of pickup range, then walk back
-        public boolean autoPickup = true;
-
-        /**
-         * Older config files predate the newer fields, so Gson leaves them null/zero.
-         * Pull everything back into a sane range after loading.
-         */
-        void sanitize() {
-            if (targets == null) targets = new ArrayList<>();
-            if (hudCorner == null) hudCorner = HudCorner.MIDDLE_LEFT;
-            if (hudScale < MIN_HUD_SCALE || hudScale > MAX_HUD_SCALE) hudScale = 1.0f;
-            if (searchRadius < 1 || searchRadius > 16) searchRadius = 6;
-            closeDelayTicks = Math.clamp(closeDelayTicks, 5, 100);
-            retryDelayTicks = Math.clamp(retryDelayTicks, 10, 200);
-        }
+        // Relative position within the available screen space, retained across GUI scales.
+        public double hudX = 0;
+        public double hudY = 0;
 
         /**
          * Returns the lectern BlockPos, or null if not set.
@@ -131,17 +130,8 @@ public class RerollerConfig {
          * Returns a human-readable string of the lectern position.
          */
         public String lecternPosString() {
-            if (!hasLecternPos()) return "Not set";
+            if (!hasLecternPos()) return com.joplayx.client.util.Text.str("button.clear_position.not_set");
             return "X: " + lecternX + "  Y: " + lecternY + "  Z: " + lecternZ;
-        }
-    }
-
-    /** Where the HUD panel is anchored on screen. */
-    public enum HudCorner {
-        TOP_LEFT, MIDDLE_LEFT, BOTTOM_LEFT, TOP_RIGHT, MIDDLE_RIGHT, BOTTOM_RIGHT;
-
-        public boolean isRight() {
-            return this == TOP_RIGHT || this == MIDDLE_RIGHT || this == BOTTOM_RIGHT;
         }
     }
 
@@ -150,10 +140,7 @@ public class RerollerConfig {
      * A trade must meet ALL THREE (enchantment id, minLevel, maxEmeraldCost) to count
      * as satisfying this target.
      */
-    public static class EnchantTarget {
-        public String enchantmentId = "";
-        public int minLevel = 1;
-        public int maxEmeraldCost = 64;
+    public static class EnchantTarget extends SearchTarget {
 
         public EnchantTarget() {
         }

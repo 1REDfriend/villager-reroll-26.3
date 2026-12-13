@@ -1,39 +1,29 @@
 package com.joplayx.client;
 
 import com.joplayx.VillagerReroll;
-import com.joplayx.client.command.RerollCommands;
 import com.joplayx.client.config.EnchantTargetListScreen;
 import com.joplayx.client.config.RerollerConfig;
 import com.joplayx.client.hud.RerollerHud;
 import com.joplayx.client.state.RerollController;
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import com.mojang.blaze3d.platform.InputConstants;
-import net.minecraft.world.entity.npc.villager.Villager;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.EntityHitResult;
-import net.minecraft.world.phys.HitResult;
-
-import java.util.function.Supplier;
 
 public class VillagerRerollClient implements ClientModInitializer {
+	public static final String PREFIX = "villager-reroll.";
 
 	public static KeyMapping startStopKey;
 	public static KeyMapping emergencyStopKey;
 	public static KeyMapping setPositionKey;
-	public static KeyMapping selectVillagerKey;
 	public static KeyMapping openConfigKey;
+    public static KeyMapping nextHudPageKey;
 
 	private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(
 			Identifier.fromNamespaceAndPath(VillagerReroll.MOD_ID, "villager_reroller")
@@ -41,12 +31,10 @@ public class VillagerRerollClient implements ClientModInitializer {
 
 	public static final RerollController CONTROLLER = new RerollController();
 
-	// Screens requested from a chat command must open on the next tick, after chat closes itself
-	private static Supplier<Screen> pendingScreen = null;
-
 	@Override
 	public void onInitializeClient() {
 		RerollerConfig.load();
+        com.joplayx.client.util.MerchantSearch.register();
 
 		// J — Start / Stop
 		startStopKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -64,7 +52,7 @@ public class VillagerRerollClient implements ClientModInitializer {
 				CATEGORY
 		));
 
-		// L — Set lectern position from the block under the crosshair
+		// L — Set lectern position to where player is standing
 		setPositionKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key.villager-reroll.set_position",
 				InputConstants.Type.KEYBOARD,
@@ -72,31 +60,23 @@ public class VillagerRerollClient implements ClientModInitializer {
 				CATEGORY
 		));
 
-		// Unbound by default so it can't collide with other mods' keys
-		selectVillagerKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-				"key.villager-reroll.select_villager",
-				InputConstants.Type.KEYBOARD,
-				InputConstants.UNKNOWN.getValue(),
-				CATEGORY
-		));
-
+		// N — Open the enchantment target config screen directly, without going
+		// through Mod Menu first. Still just a normal rebindable keybind - shows
+		// up in Controls under the same "Villager Reroller" category as the rest.
 		openConfigKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key.villager-reroll.open_config",
 				InputConstants.Type.KEYBOARD,
-				InputConstants.UNKNOWN.getValue(),
+				InputConstants.KEY_N,
 				CATEGORY
 		));
 
-		ClientCommandRegistrationCallback.EVENT.register(RerollCommands::register);
-
-		ClientTickEvents.END_CLIENT_TICK.register(client -> {
-			if (pendingScreen != null) {
-				Supplier<Screen> screen = pendingScreen;
-				pendingScreen = null;
-				client.gui.setScreen(screen.get());
-			}
-
-			if (client.player == null) return;
+		nextHudPageKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.villager-reroll.next_hud_page", InputConstants.Type.KEYBOARD, InputConstants.KEY_H, CATEGORY));
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (nextHudPageKey.consumeClick()) RerollerHud.nextPage();
+			com.joplayx.client.util.QuickSetup.tick(client);
+            com.joplayx.client.util.MerchantSearch.tick(client);
+            if (client.player == null) { CONTROLLER.onDisconnect(client); return; }
 
 			while (startStopKey.consumeClick()) {
 				CONTROLLER.toggleStartStop(client);
@@ -107,15 +87,17 @@ public class VillagerRerollClient implements ClientModInitializer {
 			}
 
 			while (setPositionKey.consumeClick()) {
-				client.player.sendSystemMessage(Component.literal(setLecternFromCrosshair(client)));
-			}
-
-			while (selectVillagerKey.consumeClick()) {
-				client.player.sendSystemMessage(Component.literal(selectVillagerFromCrosshair(client)));
+                com.joplayx.client.util.QuickSetup.fromCrosshair(client);
 			}
 
 			while (openConfigKey.consumeClick()) {
-				client.gui.setScreen(new EnchantTargetListScreen(null));
+				// No explicit "is a screen already open" guard here - Minecraft's own input
+				// routing generally doesn't deliver keybind presses to consumeClick() while
+				// another screen already has keyboard focus (inventory, chat, etc.), so this
+				// naturally shouldn't fire mid-screen in practice.
+				CONTROLLER.pauseForConfig(client);
+				client.gui.setScreen(RerollerConfig.get().targets.stream().anyMatch(t->t.status==com.joplayx.client.config.SearchTarget.Status.FOUND)
+                        ? new com.joplayx.client.config.FoundTradeScreen(new EnchantTargetListScreen(null)) : new EnchantTargetListScreen(null));
 			}
 
 			CONTROLLER.tick(client);
@@ -128,38 +110,5 @@ public class VillagerRerollClient implements ClientModInitializer {
 		);
 
 		VillagerReroll.LOGGER.info("[VillagerReroll] Client initialized.");
-	}
-
-	public static void openScreenNextTick(Supplier<Screen> screen) {
-		pendingScreen = screen;
-	}
-
-	/**
-	 * Sets the lectern spot from the crosshair. Looking at an existing lectern uses
-	 * that block; looking at anything else uses the space in front of the clicked
-	 * face (normally the air block on top of the floor), since that's where a
-	 * lectern can actually be placed.
-	 */
-	public static String setLecternFromCrosshair(Minecraft client) {
-		if (client.level == null || !(client.hitResult instanceof BlockHitResult blockHit)
-				|| blockHit.getType() != HitResult.Type.BLOCK) {
-			return "[Reroller] Look at the floor where the lectern should go, then try again.";
-		}
-		BlockPos hitPos = blockHit.getBlockPos();
-		BlockPos pos = client.level.getBlockState(hitPos).is(Blocks.LECTERN)
-				? hitPos
-				: hitPos.relative(blockHit.getDirection());
-		RerollerConfig.get().setLecternPos(pos);
-		RerollerConfig.save();
-		return "[Reroller] Lectern position set to " + pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
-	}
-
-	public static String selectVillagerFromCrosshair(Minecraft client) {
-		if (client.hitResult instanceof EntityHitResult entityHit
-				&& entityHit.getEntity() instanceof Villager villager) {
-			CONTROLLER.selectVillager(villager);
-			return "[Reroller] Villager selected (" + villager.getDisplayName().getString() + ").";
-		}
-		return "[Reroller] Look at a villager first.";
 	}
 }
