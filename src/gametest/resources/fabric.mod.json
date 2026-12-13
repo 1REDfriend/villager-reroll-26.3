@@ -9,7 +9,8 @@
       "com.joplayx.DetailedHudClientTest",
       "com.joplayx.MerchantClientTest",
       "com.joplayx.ConvenienceClientTest",
-      "com.joplayx.RerollerClientTest"
+      "com.joplayx.RerollerClientTest",
+      "com.joplayx.ForkFeaturesClientTest"
     ]
   },
   "mixins": [

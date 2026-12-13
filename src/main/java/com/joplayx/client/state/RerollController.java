@@ -37,6 +37,10 @@ public class RerollController {
     private int walkTicks, walkItemId = -1;
     private Vec3 homePos;
     private float homeYaw, homePitch;
+    // Stuck handling: when blocked (a villager or a post in the way), sidestep before going on.
+    private Vec3 lastWalkPos;
+    private int stuckTicks, sidestepTicks;
+    private boolean sidestepLeft;
 
     /** The villager to outline: the confirmed selection, otherwise the one being rerolled. */
     public int highlightedEntityId() {
@@ -194,7 +198,11 @@ public class RerollController {
                 if (level.getBlockState(workstationPos).isAir()) {
                     // Hotbar, offhand or main inventory; deeper stacks are swapped into the hotbar.
                     var hand = HotbarUtil.prepare(client, player, workstation.block.asItem());
-                    if (hand == null) { pause(client, "error.no_lecterns", workstation.block.getName()); return; }
+                    if (hand == null) {
+                        // A drop lying nearby (e.g. after resuming) is fetched instead of giving up.
+                        if (findDropped(player, level) != null) { waitTicks = PICKUP_GRACE_TICKS; setState(RerollState.WAIT_FOR_PICKUP, "status.waiting_pickup", 0); return; }
+                        pause(client, "error.no_lecterns", workstation.block.getName()); return;
+                    }
                     client.gameMode.useItemOn(player, hand,
                             new BlockHitResult(Vec3.atBottomCenterOf(workstationPos), Direction.UP, workstationPos.below(), false));
                 }
@@ -294,12 +302,12 @@ public class RerollController {
                 if (dropped == null) { pause(client, "error.no_lecterns", workstation.block.getName()); return; }
                 if (!cfg.autoPickup) { pause(client, "pickup.out_of_range", workstation.block.getName()); return; }
                 homePos = player.position(); homeYaw = player.getYRot(); homePitch = player.getXRot();
-                walkItemId = dropped.getId(); walkTicks = 0;
+                walkItemId = dropped.getId(); walkTicks = 0; resetStuck();
                 setState(RerollState.WALK_TO_ITEM, "status.walking_to_item", 0, workstation.block.getName());
             }
             case WALK_TO_ITEM -> {
                 if (HotbarUtil.find(player, workstation.block.asItem()) != HotbarUtil.Location.NONE) {
-                    walkTicks = 0; setState(RerollState.WALK_BACK, "status.walking_back", 0); return;
+                    walkTicks = 0; resetStuck(); setState(RerollState.WALK_BACK, "status.walking_back", 0); return;
                 }
                 var item = level.getEntity(walkItemId);
                 if (!(item instanceof net.minecraft.world.entity.item.ItemEntity) || !item.isAlive()) {
@@ -342,15 +350,27 @@ public class RerollController {
         if (Math.sqrt(dx * dx + dz * dz) <= tolerance) return true;
         float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
         player.setYRot(yaw); player.setYHeadRot(yaw);
+        if (sidestepTicks > 0) sidestepTicks--;
+        else if (lastWalkPos != null && player.position().distanceToSqr(lastWalkPos) < 0.0004) {
+            // Not moving: sidestep, alternating sides, then head straight for the target again.
+            if (++stuckTicks >= 6) { stuckTicks = 0; sidestepTicks = 14; sidestepLeft = !sidestepLeft; }
+        } else stuckTicks = 0;
+        lastWalkPos = player.position();
         client.options.keyUp.setDown(true);
         client.options.keyShift.setDown(true);
-        client.options.keyJump.setDown(player.horizontalCollision && player.onGround());
+        client.options.keyLeft.setDown(sidestepTicks > 0 && sidestepLeft);
+        client.options.keyRight.setDown(sidestepTicks > 0 && !sidestepLeft);
+        client.options.keyJump.setDown(player.horizontalCollision && player.onGround() && sidestepTicks == 0);
         return false;
     }
+
+    private void resetStuck() { lastWalkPos = null; stuckTicks = 0; sidestepTicks = 0; }
 
     private void releaseMovement(Minecraft client) {
         client.options.keyUp.setDown(false);
         client.options.keyShift.setDown(false);
         client.options.keyJump.setDown(false);
+        client.options.keyLeft.setDown(false);
+        client.options.keyRight.setDown(false);
     }
 }

@@ -34,7 +34,8 @@ public class RerollerHud {
     private static List<String> layout(int screenWidth,int screenHeight,boolean preview){
         var cfg=RerollerConfig.get();var controller=VillagerRerollClient.CONTROLLER;var state=controller.getState();
         boolean found=state==RerollState.FOUND,paused=state==RerollState.PAUSED||state==RerollState.ERROR;
-        String status=Text.str(found?"hud.found":paused?"hud.paused":"hud.running");
+        // While running, show the live step (placing, reading trades, walking to a drop...).
+        String status=found?Text.str("hud.found"):paused?Text.str("hud.paused"):preview?Text.str("hud.running"):controller.getStatusMessage();
         long seconds=preview?45:controller.getElapsedSeconds();
         String time=String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60);
         String configKey=VillagerRerollClient.openConfigKey.getTranslatedKeyMessage().getString();
@@ -144,10 +145,13 @@ public class RerollerHud {
         g.fill(x,y,x+width,y+1,accent);g.fill(x,y+height-1,x+width,y+height,accent);
         g.fill(x,y+1,x+1,y+height-1,accent);g.fill(x+width-1,y+1,x+width,y+height-1,accent);
         g.fill(x+1,y+1,x+width-1,y+height-1,0xE0181C20);
+        // Tinted title strip in the state colour.
+        int pad=RerollerConfig.get().hudDetails?4:6;
+        g.fill(x+1,y+1,x+width-1,y+pad+rowHeight()-2,(accent&0x00FFFFFF)|0x38000000);
         for(int i=0;i<lines.size();i++){
             String line=lines.get(i);int available=width-16;
             if(font.width(line)>available)line=font.plainSubstrByWidth(line,Math.max(0,available-font.width("...")))+"...";
-            int color=i==1?accent:i==lines.size()-1?0xFFB8BDC5:0xFFF1F1F1;
+            int color=i==0?0xFFFFC857:i==1?accent:i==lines.size()-1?0xFFB8BDC5:0xFFF1F1F1;
             if(line.startsWith(Text.str("hud.target.found")+":"))color=0xFF8DD99B;
             if(line.startsWith(Text.str("hud.target.acquired")+":"))color=0xFF88C8EF;
             if(line.startsWith(Text.str("hud.target.ignored")+":"))color=0xFFAAAAAA;

@@ -299,5 +299,12 @@
   "villager-reroll.cmd.settings.hud": "HUD: %s, detailed: %s, size: %s%%",
   "villager-reroll.cmd.debug.state": "[Reroller] State: %s - %s",
   "villager-reroll.cmd.debug.item": "%s found in: %s (total %s)",
-  "villager-reroll.cmd.debug.mode": "Game mode: %s"
+  "villager-reroll.cmd.debug.mode": "Game mode: %s",
+  "villager-reroll.toggle.pickup": "Pickup: %s",
+  "villager-reroll.toggle.outline": "Outline: %s",
+  "villager-reroll.list.idle": "Ready",
+  "villager-reroll.list.empty": "No searches yet.",
+  "villager-reroll.list.empty_hint": "Add a book search or item trade below, or press L on a villager.",
+  "villager-reroll.list.workstation": "%s ▸",
+  "villager-reroll.list.workstation.tooltip": "Workstation to reroll with. Click to switch to the next profession."
 }

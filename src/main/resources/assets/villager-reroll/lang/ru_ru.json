@@ -299,5 +299,12 @@
   "villager-reroll.cmd.settings.hud": "HUD: %s, подробный: %s, размер: %s%%",
   "villager-reroll.cmd.debug.state": "[Reroller] Состояние: %s - %s",
   "villager-reroll.cmd.debug.item": "%s найдено в: %s (всего %s)",
-  "villager-reroll.cmd.debug.mode": "Режим игры: %s"
+  "villager-reroll.cmd.debug.mode": "Режим игры: %s",
+  "villager-reroll.toggle.pickup": "Подбор: %s",
+  "villager-reroll.toggle.outline": "Контур: %s",
+  "villager-reroll.list.idle": "Готово",
+  "villager-reroll.list.empty": "Поисков пока нет.",
+  "villager-reroll.list.empty_hint": "Добавьте поиск книги или предмета ниже либо нажмите L на жителе.",
+  "villager-reroll.list.workstation": "%s ▸",
+  "villager-reroll.list.workstation.tooltip": "Рабочее место для перебора. Нажмите, чтобы выбрать следующую профессию."
 }

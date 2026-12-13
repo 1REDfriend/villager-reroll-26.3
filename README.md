@@ -1,115 +1,106 @@
-# Villager Trade Reroller for Minecraft 26.3 (Fabric)
+# Villager Trade Reroller for Minecraft 26.4 (Fabric)
 
-A client-side Fabric mod that rerolls librarian villager trades for you. It breaks and replaces the lectern, opens the trade screen, reads the enchanted books on offer, and stops as soon as it finds the book you asked for: Mending, Unbreaking III, Protection IV, or whatever else is on your list.
+A client-side Fabric mod that rerolls villager trades for you. It breaks and replaces the workstation, opens the trade screen, reads the offers, and stops as soon as it finds what you asked for: Mending, Unbreaking III, a cheap emerald trade, or whatever else is on your list.
 
-This is a fork of [Villager Reroll by Joplayz](https://github.com/Joplayz/villager-reroll-26.1.2), updated to Minecraft 26.3 and reworked so it holds up in survival on a multiplayer server. The reroll loop and the idea are Joplayz's. I fixed what broke for me on a survival server and added the things I kept wishing it had.
+This is a fork of [Villager Reroll by Joplayz](https://github.com/Joplayz/villager-reroll). Version 2.0.0 is built on Joplayz's 4.1.2 code, ported to Minecraft 26.4, with this fork's survival helpers added back on top.
 
-## What's different from the original
+## Features
 
-The original targets Minecraft 26.1.2 / 26.2. This version:
+From the original (4.1.2):
 
-- Runs on **Minecraft 26.3** with Fabric Loader 0.19.5 and Fabric API 0.162.0.
-- Finds your lectern in the hotbar, the offhand, or anywhere in your inventory. The original only checked the hotbar, so survival players who kept lecterns in the offhand or main inventory got `No lectern in hotbar!` and the mod stopped.
-- Walks over to a lectern that drops out of pickup range, picks it up, and walks back to where you were standing. It sneaks the whole way, so it won't walk you off a ledge.
-- Lets you pick the exact villager to reroll. Look at it and run `/reroll villager`, and only you will see it outlined. No more rerolling the wrong librarian in a crowded trading hall.
-- Adds `/reroll` chat commands that run only on your client. Nothing is sent to the server, so you can set everything up without opening the config screen. This is handy when another mod (Wurst, for example) takes over the pause-menu button that Mod Menu normally uses.
-- Lets you resize and move the HUD (scale 0.5 to 2.0, six screen positions, plus a one-line compact mode) so it stops covering the villager.
-- Fixes a few bugs that show up in survival:
-  - The set-position key now saves the empty space above the block you look at. Before, it saved the floor block itself, and placement failed with `Lectern position is blocked!`.
-  - Trade offers from the previous attempt are cleared before each new one, so the mod never judges a villager by stale trades.
-  - It stops before your axe breaks, and breaks the lectern by hand if you have no axe.
+- Several book or item searches at once, each with a minimum level or quantity and a price limit. Any match stops the reroller.
+- All 13 vanilla workstations, not only the lectern.
+- A **Find trades** button inside the villager's trade screen, with the novice trades for that profession.
+- Saved best offers per search, with **Search better**, **Keep this result**, ignore and reset.
+- Named wishlists with clipboard import and export.
+- Pause and resume without losing the attempt count or elapsed time, and a clear reason whenever it stops.
+- A compact or detailed HUD you can drag, resize and snap.
+- English and Russian translations.
+
+Added by this fork:
+
+- **Walks to pick up a dropped workstation.** If the broken block drops out of pickup range, it sneaks over, picks it up and walks back. It sidesteps a villager or post in the way and hops up one-block steps.
+- **Finds the workstation anywhere in your inventory.** The hotbar, the offhand or the main inventory all work. A stack deeper in the inventory is swapped into the hotbar.
+- **Outlines the villager being rerolled**, so you can see which one it picked. Only you see the outline.
+- **`/reroll` chat commands** that run on your client only. They're useful when another mod takes over the pause-menu button that Mod Menu normally uses.
+- A cleaner search list. Each search shows its icon, its limit, the best offer so far and a coloured status, and there are quick toggles for pickup and the outline.
 
 ## Requirements
 
 | Mod | Version |
 |-|-|
-| Minecraft | 26.3 |
-| [Fabric Loader](https://fabricmc.net/use/) | 0.19.5 or newer |
-| [Fabric API](https://modrinth.com/mod/fabric-api) | 0.162.0+26.3 |
-| [YetAnotherConfigLib (YACL)](https://modrinth.com/mod/yacl) | 3.9.7+26.3-fabric |
-| [Mod Menu](https://modrinth.com/mod/modmenu) | 21.0.0 |
+| Minecraft | 26.4 |
+| [Fabric Loader](https://fabricmc.net/use/) | 0.20.1 or newer |
+| [Fabric API](https://modrinth.com/mod/fabric-api) | 0.169.3+26.4 |
+| [YetAnotherConfigLib (YACL)](https://modrinth.com/mod/yacl) | 3.9.12+26.4-fabric |
+| [Mod Menu](https://modrinth.com/mod/modmenu) | 22.0.0-rc.1 |
 
 It's a client-only mod. The server doesn't need it installed.
 
-## Install
-
-1. Install the Fabric Loader for Minecraft 26.3.
-2. Put Fabric API, YACL and Mod Menu in your `mods` folder.
-3. Download the jar from the [Releases page](../../releases), or build it yourself (see below), and drop it into `mods`.
-
 ## Quick start
 
-1. Hold some lecterns (hotbar, offhand or inventory all work) and an axe.
-2. Stand next to an unemployed villager.
-3. Look at the floor where the lectern should go and press **L** (or run `/reroll pos`).
-4. Add what you want: `/reroll add mending 1 20` means Mending, any level, 20 emeralds or less.
-5. Press **J** (or `/reroll start`). Press **K** or `/reroll stop` to stop.
+1. Carry some workstations (lecterns for books) and an axe.
+2. Look at an unemployed or novice villager and press **L**. Pick its workstation spot and confirm.
+3. Press **N** and add what you want, or open the villager's trade screen and click **Find trades**.
+4. Press **J** to start or pause. **K** is the emergency stop.
 
-When it finds a match, it stops, plays a sound, and removes that enchantment from your list. Move to the next villager and start again to hunt for whatever is left.
+When it finds a match, it stops, plays a sound and keeps the trade screen open so you can lock the trade. Press **N** to keep the result, search for a better price, or move on to the next villager.
 
 ## Commands
 
-Every command is client-side. Tab completion works for enchantment names and HUD positions.
+Every command is client-side. Tab completion works for enchantment names.
 
 | Command | What it does |
 |-|-|
-| `/reroll start` / `stop` | Start or stop the reroller |
-| `/reroll pos` | Set the lectern spot from the block you're looking at |
+| `/reroll start` / `stop` / `new` | Resume, pause, or start a fresh session |
+| `/reroll pos` | Set the workstation spot from the block you're looking at |
 | `/reroll pos <x> <y> <z>` / `pos clear` | Set the spot by coordinates, or clear it |
-| `/reroll villager` / `villager clear` | Lock onto the villager you're looking at, or go back to "nearest villager" |
-| `/reroll add <enchant> [minLevel] [maxCost]` | Add or update a target |
-| `/reroll remove <enchant>` / `list` / `clear` | Manage the target list |
+| `/reroll villager` / `villager clear` | Select the villager you're looking at, or clear the selection |
+| `/reroll add <enchant> [minLevel] [maxCost]` | Add or update a book search |
+| `/reroll remove <enchant>` / `list` / `clear` | Manage the search list |
 | `/reroll hud on\|off` | Show or hide the HUD |
-| `/reroll hud scale <0.5-2.0>` | Resize the HUD |
-| `/reroll hud pos <corner>` | `top_left`, `middle_left`, `bottom_left`, `top_right`, `middle_right`, `bottom_right` |
-| `/reroll hud compact true\|false` | One-line HUD |
+| `/reroll hud details true\|false` | Switch between the compact and detailed HUD |
+| `/reroll hud move` | Open the screen to drag and resize the HUD |
 | `/reroll delay close\|retry <ticks>` | Timing between steps |
-| `/reroll radius <1-16>` | How far to look for the nearest villager |
-| `/reroll pickup true\|false` | Walk to a dropped lectern and back |
-| `/reroll highlight true\|false` | Outline the selected villager |
-| `/reroll settings` | Show current values next to the defaults |
-| `/reroll config` / `config more` | Open the config screens |
+| `/reroll pickup true\|false` | Walk to a dropped workstation and back |
+| `/reroll highlight true\|false` | Outline the villager being rerolled |
+| `/reroll settings` | Show the current settings |
+| `/reroll config` / `config more` | Open the search list or the settings screen |
 | `/reroll debug` | Show what the mod sees in your hotbar, offhand and inventory |
 
-## Default settings
+## Keys
 
-| Setting | Default | Range |
-|-|-|-|
-| Start / stop key | J | |
-| Emergency stop key | K | |
-| Set lectern position key | L | |
-| Select villager key | unbound | |
-| Open config key | unbound | |
-| Minimum enchantment level | 1 | 1-5 |
-| Maximum emerald cost | 64 | 1-64 |
-| Delay after closing the trade screen | 20 ticks (1 s) | 5-100 |
-| Delay before placing the next lectern | 40 ticks (2 s) | 10-200 |
-| Villager search radius | 6 blocks | 1-16 |
-| Walk to pick up dropped lectern | on | |
-| Outline selected villager | on | |
-| HUD | on, scale 1.0, middle left, full panel | scale 0.5-2.0 |
+| Key | Action |
+|-|-|
+| J | Start / pause |
+| K | Emergency stop |
+| L | Select the villager or workstation you're looking at |
+| N | Search list |
+| H | Next HUD page (detailed HUD) |
 
-Settings live in `config/villager-reroll.json`.
+All keys can be rebound under Controls. Settings live in `config/villager-reroll.json`.
 
 ## Things to know
 
-- The auto-pickup walk goes in a straight line. It doesn't jump, climb or path around blocks. If something is in the way, it gives up after 10 seconds and tells you why.
-- The mod turns your character to face the dropped lectern. Some anti-cheat plugins don't like sudden rotation. If your server complains, turn it off with `/reroll pickup false`.
+- Only novice trades that nobody has traded for can be rerolled. Once you trade, the offers are locked.
+- The pickup walk heads straight for the item. It sidesteps when blocked and hops one-block steps, but it doesn't path around walls. If it can't get there in 10 seconds, it pauses and tells you why.
+- The mod turns your character while walking. Some anti-cheat plugins don't like that. Turn it off with `/reroll pickup false` if your server complains.
+- The trade suggestions use vanilla novice trades. A modded server or a datapack can change them, and custom searches still work there.
 - Check your server's rules before using any automation mod.
 
 ## Building from source
 
 You need JDK 25.
 
-```bash
-./gradlew build
+```powershell
+.\gradlew.bat build
 ```
 
-The jar ends up in `build/libs/`.
+The jar ends up in `build/libs/`. `.\gradlew.bat runClientGameTest` runs the in-game tests. They open a Minecraft window and move the mouse, so leave it alone while they run.
 
 ## Credits
 
-The original mod, the reroll state machine and the config screens are by [Joplayz](https://github.com/Joplayz) ([villager-reroll-26.1.2](https://github.com/Joplayz/villager-reroll-26.1.2)). This fork adds the 26.3 port, the survival fixes and the features listed above. If you're on 26.1.2 or 26.2, use the original.
+The original mod, the reroll state machine, the search, wishlist and HUD systems, and the Russian translation are by [Joplayz](https://github.com/Joplayz) ([villager-reroll](https://github.com/Joplayz/villager-reroll)). This fork adds the 26.4 port, the pickup walk, inventory placement, the villager outline, the `/reroll` commands and the reworked search list.
 
 ## Support
 
