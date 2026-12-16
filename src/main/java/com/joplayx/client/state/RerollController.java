@@ -34,8 +34,9 @@ public class RerollController {
     // Auto-pickup walk. Sneaking moves ~1.3 blocks/s, so 200 ticks covers ~13 blocks.
     private static final int MAX_WALK_TICKS = 200, PICKUP_GRACE_TICKS = 30;
     private static final double HOME_TOLERANCE = 0.2, ITEM_SEARCH_RADIUS = 6.0;
-    private int walkTicks, walkItemId = -1;
-    private Vec3 homePos;
+    private int walkTicks, walkItemId = -1, placeRetries;
+    private static final int MAX_PLACE_RETRIES = 4;
+    private Vec3 homePos, returnTarget;
     private float homeYaw, homePitch;
     // Stuck handling: when blocked (a villager or a post in the way), sidestep before going on.
     private Vec3 lastWalkPos;
@@ -117,13 +118,14 @@ public class RerollController {
         workstation = Workstation.from(cfg.workstation);
         workstationPos = cfg.lecternPos();
         OffersStore.clear();
-        waitTicks = 0; breakTicks = 0;
+        waitTicks = 0; breakTicks = 0; placeRetries = 0;
         if (client.player.containerMenu instanceof MerchantMenu) client.player.closeContainer();
         setState(RerollState.PRE_CHECK, "session.resuming", 2);
     }
     private void pause(Minecraft client, String key, Object... args) {
         // Never leave forward/sneak held down after a stop mid-walk.
-        if (state == RerollState.WALK_TO_ITEM || state == RerollState.WALK_BACK) releaseMovement(client);
+        if (state == RerollState.WALK_TO_ITEM || state == RerollState.WALK_BACK || state == RerollState.CONFIRM_PLACE)
+            releaseMovement(client);
         if (client.gameMode != null) client.gameMode.stopDestroyBlock();
         OffersStore.clear();
         setState(RerollState.PAUSED, key, 0, args);
@@ -192,26 +194,53 @@ public class RerollController {
             }
             case PLACE_LECTERN -> {
                 if(!player.isWithinBlockInteractionRange(workstationPos,0)){pause(client,"help.block_reach");return;}
-                if (!level.getBlockState(workstationPos).isAir() && !level.getBlockState(workstationPos).is(workstation.block)) {
-                    pause(client, "error.position_blocked"); return;
+                if (level.getBlockState(workstationPos).is(workstation.block)) {
+                    placeRetries = 0; waitTicks = 0;
+                    setState(RerollState.WAIT_FOR_PROFESSION, "status.waiting_for_librarian", 5);
+                    return;
                 }
-                if (level.getBlockState(workstationPos).isAir()) {
-                    // Hotbar, offhand or main inventory; deeper stacks are swapped into the hotbar.
-                    var hand = HotbarUtil.prepare(client, player, workstation.block.asItem());
-                    if (hand == null) {
-                        // A drop lying nearby (e.g. after resuming) is fetched instead of giving up.
-                        if (findDropped(player, level) != null) { waitTicks = PICKUP_GRACE_TICKS; setState(RerollState.WAIT_FOR_PICKUP, "status.waiting_pickup", 0); return; }
-                        pause(client, "error.no_lecterns", workstation.block.getName()); return;
-                    }
-                    client.gameMode.useItemOn(player, hand,
-                            new BlockHitResult(Vec3.atBottomCenterOf(workstationPos), Direction.UP, workstationPos.below(), false));
+                if (!level.getBlockState(workstationPos).isAir()) { pause(client, "error.position_blocked"); return; }
+                if (PlacementClearance.blocks(player.getBoundingBox(), workstationPos)) {
+                    if (placeRetries >= MAX_PLACE_RETRIES) { pause(client, "error.place_blocked"); return; }
+                    stepClear(player, "status.stepping_clear");
+                    return;
                 }
+                // Hotbar, offhand or main inventory; deeper stacks are swapped into the hotbar.
+                var hand = HotbarUtil.prepare(client, player, workstation.block.asItem());
+                if (hand == null) {
+                    // A drop lying nearby (e.g. after resuming) is fetched instead of giving up.
+                    if (findDropped(player, level) != null) { waitTicks = PICKUP_GRACE_TICKS; setState(RerollState.WAIT_FOR_PICKUP, "status.waiting_pickup", 0); return; }
+                    pause(client, "error.no_lecterns", workstation.block.getName()); return;
+                }
+                client.gameMode.useItemOn(player, hand,
+                        new BlockHitResult(Vec3.atBottomCenterOf(workstationPos), Direction.UP, workstationPos.below(), false));
                 waitTicks = 0;
-                setState(RerollState.WAIT_FOR_PROFESSION, "status.waiting_for_librarian", 20);
+                setState(RerollState.CONFIRM_PLACE, "status.confirming_place", 4);
+            }
+            case CONFIRM_PLACE -> {
+                if (level.getBlockState(workstationPos).is(workstation.block)) {
+                    placeRetries = 0; waitTicks = 0;
+                    setState(RerollState.WAIT_FOR_PROFESSION, "status.waiting_for_librarian", 10);
+                    return;
+                }
+                boolean holding = HotbarUtil.find(player, workstation.block.asItem()) != HotbarUtil.Location.NONE;
+                if (!holding && waitTicks++ < 6) return;
+                placeRetries++;
+                if (placeRetries > MAX_PLACE_RETRIES || !holding) {
+                    pause(client, PlacementClearance.blocks(player.getBoundingBox(), workstationPos)
+                            ? "error.place_blocked" : "error.place_failed");
+                    return;
+                }
+                if (PlacementClearance.blocks(player.getBoundingBox(), workstationPos)) stepClear(player, "status.stepping_clear");
+                else setState(RerollState.PLACE_LECTERN, "status.placing_lectern", 2);
             }
             case WAIT_FOR_PROFESSION -> {
-                if (profession(target(level)).equals(workstation.profession)
-                        && level.getBlockState(workstationPos).is(workstation.block)) {
+                // A missing block is a failed place, not a villager who refused the job.
+                if (!level.getBlockState(workstationPos).is(workstation.block)) {
+                    if (++waitTicks >= 10) { waitTicks = 0; setState(RerollState.PLACE_LECTERN, "status.placing_lectern", 2); }
+                    return;
+                }
+                if (profession(target(level)).equals(workstation.profession)) {
                     setState(RerollState.OPEN_VILLAGER, "status.librarian_found", 10);
                 } else if (++waitTicks >= 200) pause(client, "status.profession_timeout");
             }
@@ -307,7 +336,7 @@ public class RerollController {
             }
             case WALK_TO_ITEM -> {
                 if (HotbarUtil.find(player, workstation.block.asItem()) != HotbarUtil.Location.NONE) {
-                    walkTicks = 0; resetStuck(); setState(RerollState.WALK_BACK, "status.walking_back", 0); return;
+                    stepClear(player, "status.walking_back"); return;
                 }
                 var item = level.getEntity(walkItemId);
                 if (!(item instanceof net.minecraft.world.entity.item.ItemEntity) || !item.isAlive()) {
@@ -319,13 +348,20 @@ public class RerollController {
                 walkToward(client, player, item.position(), 0.0);
             }
             case WALK_BACK -> {
+                if (returnTarget == null) returnTarget = returnPoint(player);
                 if (++walkTicks > MAX_WALK_TICKS) { pause(client, "pickup.cannot_return"); return; }
-                if (walkToward(client, player, homePos, HOME_TOLERANCE)) {
-                    releaseMovement(client);
-                    player.setYRot(homeYaw); player.setYHeadRot(homeYaw); player.setXRot(homePitch);
-                    // Let momentum settle before placing again.
-                    setState(RerollState.PLACE_LECTERN, "status.attempt", 10, stats.attempts() + 1);
+                if (!walkToward(client, player, returnTarget, HOME_TOLERANCE)) return;
+                if (PlacementClearance.blocks(player.getBoundingBox(), workstationPos)) {
+                    placeRetries++;
+                    if (placeRetries > MAX_PLACE_RETRIES) { pause(client, "error.place_blocked"); return; }
+                    returnTarget = PlacementClearance.retreat(player.getBoundingBox(), workstationPos, homePos, clearance());
+                    resetStuck();
+                    return;
                 }
+                releaseMovement(client);
+                player.setYRot(homeYaw); player.setYHeadRot(homeYaw); player.setXRot(homePitch);
+                // Let momentum settle before placing again.
+                setState(RerollState.PLACE_LECTERN, "status.attempt", 10, stats.attempts() + 1);
             }
             default -> pause(client, "error.unknown_state", state);
         }
@@ -365,6 +401,26 @@ public class RerollController {
     }
 
     private void resetStuck() { lastWalkPos = null; stuckTicks = 0; sidestepTicks = 0; }
+
+    /** Margin past the cell. Each failed place asks for another step back. */
+    private double clearance() { return 0.2 + placeRetries * 0.3; }
+
+    /** Home when standing there already clears the cell, otherwise a point outside it. */
+    private Vec3 returnPoint(LocalPlayer player) {
+        if (homePos != null) {
+            var homeBox = PlacementClearance.atFeet(player.getBoundingBox(), homePos);
+            if (!homeBox.intersects(new AABB(workstationPos).inflate(clearance()))) return homePos;
+        } else {
+            homePos = player.position(); homeYaw = player.getYRot(); homePitch = player.getXRot();
+        }
+        return PlacementClearance.retreat(player.getBoundingBox(), workstationPos, homePos, clearance());
+    }
+
+    private void stepClear(LocalPlayer player, String key) {
+        returnTarget = returnPoint(player);
+        walkTicks = 0; resetStuck();
+        setState(RerollState.WALK_BACK, key, 0);
+    }
 
     private void releaseMovement(Minecraft client) {
         client.options.keyUp.setDown(false);

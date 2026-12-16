@@ -5,6 +5,7 @@ public enum RerollState {
     PAUSED,
     PRE_CHECK,
     PLACE_LECTERN,
+    CONFIRM_PLACE,
     WAIT_FOR_PROFESSION,
     OPEN_VILLAGER,
     WAIT_FOR_SCREEN,
