@@ -42,12 +42,6 @@ public class RerollController {
     private BlockPos anchor, returnGoal;
     private Vec3 homePos;
     private float homeYaw, homePitch;
-    private List<BlockPos> route = List.of();
-    private BlockPos routeGoal;
-    private int routeCursor, pathMisses;
-    private Vec3 lastWalkPos;
-    private int stuckTicks;
-    private boolean walkStuck;
 
     /** The villager to outline: the confirmed selection, otherwise the one being rerolled. */
     public int highlightedEntityId() {
@@ -363,17 +357,17 @@ public class RerollController {
                     if (other == null) { pause(client, "pickup.item_gone"); return; }
                     walkItemId = other.getId(); item = other;
                 }
-                if (++walkTicks > MAX_WALK_TICKS || pathMisses > 40) { pause(client, "pickup.unreachable"); return; }
-                follow(client, player, level, BlockPos.containing(item.position()), 0.8);
+                if (++walkTicks > MAX_WALK_TICKS) { pause(client, "pickup.unreachable"); return; }
+                // Straight line to the drop. It is a block or two in front of the player, not a path across the map.
+                walkToward(client, player, item.position(), 0.35);
             }
             case WALK_BACK -> {
                 if (anchor == null) rememberHome(player);
-                if (returnGoal == null) returnGoal = anchor;
-                if (++walkTicks > MAX_WALK_TICKS || pathMisses > 40) { pause(client, "pickup.cannot_return"); return; }
-                if (!follow(client, player, level, returnGoal, HOME_TOLERANCE)) return;
-                if (returnGoal.equals(anchor) && PlacementClearance.blocks(player.getBoundingBox(), workstationPos)) {
-                    returnGoal = neighborClearOfWorkstation(level, anchor);
-                    routeGoal = null;
+                Vec3 spot = BlockPath.center(returnGoal != null ? returnGoal : anchor);
+                if (++walkTicks > MAX_WALK_TICKS) { pause(client, "pickup.cannot_return"); return; }
+                if (!walkToward(client, player, spot, HOME_TOLERANCE)) return;
+                if (returnGoal == null && PlacementClearance.blocks(player.getBoundingBox(), workstationPos)) {
+                    returnGoal = neighborClearOfWorkstation(anchor);
                     walkTicks = 0;
                     return;
                 }
@@ -395,74 +389,36 @@ public class RerollController {
                 .stream().min(Comparator.comparingDouble(e -> e.distanceToSqr(player))).orElse(null);
     }
 
-    /**
-     * Walks the next block of a path to {@code goal}. A wall makes a new path around it.
-     * Jump is only for a one-block step up. Returns true on the marked center.
-     */
-    private boolean follow(Minecraft client, LocalPlayer player, ClientLevel level, BlockPos goal, double tolerance) {
-        Vec3 spot = BlockPath.center(goal);
-        if (player.position().distanceToSqr(spot) <= tolerance * tolerance) {
-            releaseMovement(client);
-            return true;
-        }
-        if (walkStuck || route.isEmpty() || routeGoal == null || !routeGoal.equals(goal)) {
-            route = BlockPath.find(BlockPos.containing(player.position()), goal, p -> standable(level, p), 16);
-            routeGoal = goal;
-            routeCursor = 0;
-            walkStuck = false;
-            stuckTicks = 0;
-            lastWalkPos = null;
-            if (route.isEmpty()) pathMisses++;
-            else pathMisses = 0;
-        }
-        if (route.isEmpty()) return false;
-        BlockPos here = BlockPos.containing(player.position());
-        while (routeCursor < route.size() - 1 && route.get(routeCursor).equals(here)) routeCursor++;
-        BlockPos next = route.get(Math.min(routeCursor, route.size() - 1));
-        boolean last = next.equals(goal);
-        walkToward(client, player, BlockPath.center(next), last ? tolerance : 0.35, next.getY() > here.getY());
-        return false;
-    }
-
-    private boolean standable(ClientLevel level, BlockPos feet) {
-        return !blocksMove(level, feet) && !blocksMove(level, feet.above()) && blocksMove(level, feet.below());
-    }
-
-    private boolean blocksMove(ClientLevel level, BlockPos pos) {
-        var state = level.getBlockState(pos);
-        return !state.isAir() && !state.getCollisionShape(level, pos).isEmpty();
-    }
-
-    /** A neighbor of the mark, on the mark's side of the workstation, that the body can stand in. */
-    private BlockPos neighborClearOfWorkstation(ClientLevel level, BlockPos mark) {
+    /** One block off the mark, away from the workstation, still on the same side. */
+    private BlockPos neighborClearOfWorkstation(BlockPos mark) {
         int dx = Integer.signum(mark.getX() - workstationPos.getX());
         int dz = Integer.signum(mark.getZ() - workstationPos.getZ());
         if (dx == 0 && dz == 0) dz = 1;
-        BlockPos preferred = mark.offset(dx, 0, dz);
-        if (standable(level, preferred)) return preferred;
-        for (BlockPos next : List.of(mark.north(), mark.south(), mark.east(), mark.west()))
-            if (standable(level, next)) return next;
-        return mark;
+        return mark.offset(dx, 0, dz);
     }
 
-    /** Faces the next path block and holds forward. No sneak-jump into a wall. */
-    private void walkToward(Minecraft client, LocalPlayer player, Vec3 target, double tolerance, boolean stepUp) {
+    /**
+     * Straight line. Face the point and hold forward. No path, no sneak, no jump.
+     * Returns true once close enough on the ground plane.
+     */
+    private boolean walkToward(Minecraft client, LocalPlayer player, Vec3 target, double tolerance) {
         double dx = target.x - player.getX(), dz = target.z - player.getZ();
         client.options.keyLeft.setDown(false);
         client.options.keyRight.setDown(false);
         client.options.keyShift.setDown(false);
-        client.options.keyJump.setDown(stepUp && player.onGround());
-        if (Math.sqrt(dx * dx + dz * dz) <= tolerance) return;
+        client.options.keyJump.setDown(false);
+        if (Math.sqrt(dx * dx + dz * dz) <= tolerance) {
+            client.options.keyUp.setDown(false);
+            return true;
+        }
         float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
-        player.setYRot(yaw); player.setYHeadRot(yaw);
-        if (lastWalkPos != null && player.position().distanceToSqr(lastWalkPos) < 0.0004) {
-            if (++stuckTicks >= 12) walkStuck = true;
-        } else stuckTicks = 0;
-        lastWalkPos = player.position();
+        player.setYRot(yaw);
+        player.setYHeadRot(yaw);
         client.options.keyUp.setDown(true);
+        return false;
     }
 
-    private void resetStuck() { lastWalkPos = null; stuckTicks = 0; walkStuck = false; routeGoal = null; route = List.of(); }
+    private void resetStuck() { }
 
     /** Marks the center of the block the player is standing in. Later walks return to this mark. */
     private void rememberHome(LocalPlayer player) {
@@ -477,16 +433,14 @@ public class RerollController {
         if (anchor == null) rememberHome(player);
         walkItemId = itemId;
         walkTicks = 0;
-        pathMisses = 0;
         resetStuck();
         setState(RerollState.WALK_TO_ITEM, "status.walking_to_item", 0, workstation.block.getName());
     }
 
     private void stepClear(LocalPlayer player, String key) {
         if (anchor == null) rememberHome(player);
-        returnGoal = anchor;
+        returnGoal = null;
         walkTicks = 0;
-        pathMisses = 0;
         resetStuck();
         setState(RerollState.WALK_BACK, key, 0);
     }
