@@ -1,6 +1,7 @@
 package com.joplayx;
 import com.joplayx.client.config.SearchTarget;
 import com.joplayx.client.state.SessionStats;
+import com.joplayx.client.util.EnchantmentTiers;
 import com.joplayx.client.util.TradeMatcher;
 import com.google.gson.Gson;
 import java.util.Map;
@@ -14,6 +15,17 @@ public class RegressionTests {
         check(TradeMatcher.matches(t,book(21,3)),"inclusive price and level boundaries");
         check(!TradeMatcher.matches(t,book(22,3)),"over budget");
         check(!TradeMatcher.matches(t,book(10,2)),"under level");
+        check(!TradeMatcher.matches(t,book(10,4)),"locked tier rejects a higher level");
+        t.minLevel=0;
+        check(TradeMatcher.matches(t,book(10,1)),"any tier matches level 1");
+        check(TradeMatcher.matches(t,book(10,4)),"any tier matches level 4");
+        check(!TradeMatcher.matches(t,new TradeMatcher.Offer("minecraft:enchanted_book",1,"minecraft:emerald",10,"minecraft:book",1,Map.of())),"any tier still requires the enchantment");
+        t.minLevel=-4;t.normalize();check(t.minLevel==0,"normalize keeps an unspecified tier");
+        t.minLevel=3;
+        var range=new EnchantmentTiers.Range(1,3);
+        check(EnchantmentTiers.clamp(range,0)==0&&EnchantmentTiers.clamp(range,9)==3,"tier clamps into the registry range");
+        check(EnchantmentTiers.clamp(new EnchantmentTiers.Range(1,1),5)==1,"single tier collapses to its only level");
+        check(EnchantmentTiers.step(range,0,1)==1&&EnchantmentTiers.step(range,1,-1)==1&&EnchantmentTiers.step(range,3,1)==3,"stepper stays inside min and max");
         t.record(21,1,3,1,"thorns III");
         check(!TradeMatcher.matches(t,book(15,3)),"found requires explicit continue");
         t.status=SearchTarget.Status.ACTIVE;

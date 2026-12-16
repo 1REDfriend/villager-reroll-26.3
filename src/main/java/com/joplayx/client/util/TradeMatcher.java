@@ -13,8 +13,9 @@ public final class TradeMatcher {
         int level = 0;
         if (target.kind == SearchTarget.Kind.ENCHANTMENT) {
             level = offer.enchantments().getOrDefault(target.enchantmentId, 0);
+            // minLevel 0 is "any tier"; a positive minLevel is the exact level that must be on the book.
             if (!offer.item().equals("minecraft:enchanted_book") || !offer.payment().equals("minecraft:emerald")
-                    || level < target.minLevel) return false;
+                    || level <= 0 || (target.minLevel > 0 && level != target.minLevel)) return false;
             if (offer.secondPrice() > 0 && !offer.secondPayment().equals("minecraft:book")) return false;
         } else {
             if (!offer.item().equals(target.itemId) || !offer.payment().equals(target.paymentItemId)

@@ -27,8 +27,9 @@ public final class SearchNames {
                 .collect(java.util.stream.Collectors.joining(" "));
     }
     public static String target(SearchTarget t) {
-        return name(t.targetId(),t.kind==SearchTarget.Kind.ENCHANTMENT)
-                +(t.kind==SearchTarget.Kind.ENCHANTMENT?" "+level(t.minLevel):"");
+        String base=name(t.targetId(),t.kind==SearchTarget.Kind.ENCHANTMENT);
+        if(t.kind!=SearchTarget.Kind.ENCHANTMENT) return base;
+        return base+" "+(t.minLevel<=0?Text.str("tier.any_short"):level(t.minLevel));
     }
     public static String found(SearchTarget t) {
         return name(t.targetId(),t.kind==SearchTarget.Kind.ENCHANTMENT)

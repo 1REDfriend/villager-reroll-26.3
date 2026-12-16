@@ -10,6 +10,7 @@ public class SearchTarget {
     public String workstation = "";
     public boolean appliesTo(String station) { return workstation == null || workstation.isEmpty() || workstation.equals(station); }
     public String enchantmentId = "";
+    /** Exact book tier. 0 matches any level of this enchantment. */
     public int minLevel = 1;
     // Kept for compatibility with existing config files; for item searches this is the primary input limit.
     public int maxEmeraldCost = 64;
@@ -61,7 +62,7 @@ public class SearchTarget {
         if (paymentItemId == null) paymentItemId = "minecraft:emerald";
         if (secondPaymentItemId == null) secondPaymentItemId = "";
         if (bestDescription == null) bestDescription = "";
-        minLevel = Math.max(1, minLevel);
+        minLevel = Math.max(0, minLevel);
         minQuantity = Math.max(1, minQuantity);
         maxEmeraldCost = Math.max(1, maxEmeraldCost);
         maxSecondPayment = Math.max(1, maxSecondPayment);

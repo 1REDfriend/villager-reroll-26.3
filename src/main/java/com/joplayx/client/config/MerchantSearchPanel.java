@@ -28,7 +28,8 @@ public final class MerchantSearchPanel extends Screen {
     private Choice selected;
     private EditBox search,quantity,price,secondPrice;
     private Runnable pending;
-    private Button toggle;
+    private Button toggle, tierMinus, tierPlus, tierAny;
+    private boolean tierAnyOn;
     public MerchantSearchPanel(MerchantScreen merchant,Villager villager,Workstation station){
         super(Text.tr("merchant.title"));this.merchant=merchant;this.villager=villager;this.station=station;
     }
@@ -75,7 +76,7 @@ public final class MerchantSearchPanel extends Screen {
             if(selectedStation>=0)QuickSetup.preview(villager,candidates.get(selectedStation).pos());
         });
         if(selected==null){
-            choices=station==Workstation.LECTERN?TradeCatalog.enchantments().stream().map(id->new Choice(SearchNames.name(id,true),SearchNames.item("minecraft:enchanted_book"),new RerollerConfig.EnchantTarget(id,1,64))).toList()
+            choices=station==Workstation.LECTERN?TradeCatalog.enchantments().stream().map(id->new Choice(SearchNames.name(id,true),SearchNames.item("minecraft:enchanted_book"),new RerollerConfig.EnchantTarget(id,EnchantmentTiers.defaultTier(id),64))).toList()
                 :TradeCatalog.forStation(station).stream().map(e->new Choice(e.label(),SearchNames.item(e.item()),e.target())).toList();
             search=addRenderableWidget(new EditBox(font,16,72,inner,20,Text.tr("picker.search")));
             search.setMaxLength(128);search.setValue(query);search.setHint(Text.tr("picker.search"));
@@ -83,7 +84,24 @@ public final class MerchantSearchPanel extends Screen {
             refreshRows();setFocused(search);merchant.setFocused(search);
         }else{
             var target=selected.target();
-            quantity=field(16,104,(inner-8)/2,String.valueOf(target.kind==SearchTarget.Kind.ENCHANTMENT?target.minLevel:target.minQuantity));
+            boolean book=target.kind==SearchTarget.Kind.ENCHANTMENT;
+            var range=book?EnchantmentTiers.lookup(target.enchantmentId):null;
+            boolean single=range!=null&&range.single();
+            tierAnyOn=book&&!single&&target.minLevel<=0;
+            int boxW=(inner-8)/2;
+            String tierText=book&&(tierAnyOn||target.minLevel<=0)&&!single?"":String.valueOf(book?target.minLevel:target.minQuantity);
+            if(book&&!single){
+                tierMinus=button("tier.minus",16,104,20,()->stepTier(-1));
+                tierPlus=button("tier.plus",16+boxW-20,104,20,()->stepTier(1));
+                quantity=field(38,104,Math.max(24,boxW-44),tierText);
+                tierAny=button(tierAnyOn?"tier.any_on":"tier.any",16,128,72,this::toggleAny);
+            }else quantity=field(16,104,boxW,single?String.valueOf(range.min()):tierText);
+            if(book){
+                quantity.setMaxLength(3);
+                quantity.setHint(Text.tr("tier.any_hint"));
+                quantity.setEditable(!single&&!tierAnyOn);
+                quantity.setResponder(this::onTierTyped);
+            }
             price=field(20+inner/2,104,(inner-8)/2,String.valueOf(target.maxEmeraldCost));
             if(!target.secondPaymentItemId.isEmpty())secondPrice=field(16,142,inner,String.valueOf(target.maxSecondPayment));else secondPrice=null;
             button("merchant.add",16,height-54,(inner-8)/2,()->save(false));
@@ -118,17 +136,48 @@ public final class MerchantSearchPanel extends Screen {
         Screens.getWidgets(merchant).addAll(attached);
     }
     private Button button(String key,int x,int y,int w,Runnable action){return addRenderableWidget(Button.builder(Text.tr(key),b->pending=action).bounds(x,y,w,20).build());}
+    private void stepTier(int delta){
+        var range=EnchantmentTiers.lookup(selected.target().enchantmentId);
+        if(range==null||range.single())return;
+        int next=EnchantmentTiers.step(range,parseLoose(quantity.getValue()),delta);
+        tierAnyOn=next<=0;
+        quantity.setEditable(next>0);
+        quantity.setValue(next<=0?"":Integer.toString(next));
+        if(tierAny!=null)tierAny.setMessage(Text.tr(tierAnyOn?"tier.any_on":"tier.any"));
+    }
+    private void toggleAny(){
+        var range=EnchantmentTiers.lookup(selected.target().enchantmentId);
+        if(range==null||range.single())return;
+        boolean on=tierAnyOn||"0".equals(quantity.getValue().trim());
+        tierAnyOn=!on;
+        if(tierAnyOn){quantity.setValue("");quantity.setEditable(false);}
+        else{quantity.setEditable(true);quantity.setValue(Integer.toString(range.max()));}
+        if(tierAny!=null)tierAny.setMessage(Text.tr(tierAnyOn?"tier.any_on":"tier.any"));
+    }
+    private void onTierTyped(String value){
+        String digits=value.chars().filter(Character::isDigit).collect(StringBuilder::new,StringBuilder::appendCodePoint,StringBuilder::append).toString();
+        if(!digits.equals(value)){quantity.setValue(digits);return;}
+        if(!value.isBlank()&&!value.equals("0"))tierAnyOn=false;
+    }
+    private static int parseLoose(String text){try{return text==null||text.isBlank()?0:Integer.parseInt(text.trim());}catch(NumberFormatException e){return 0;}}
     private void save(boolean start){
         try{
-            int amount=Integer.parseInt(quantity.getValue()),cost=Integer.parseInt(price.getValue());
+            var draft=selected.target();
+            boolean book=draft.kind==SearchTarget.Kind.ENCHANTMENT;
+            String raw=quantity.getValue().trim();
+            int amount=book&&(tierAnyOn||raw.isEmpty()||raw.equals("0"))?0:Integer.parseInt(raw);
+            int cost=Integer.parseInt(price.getValue());
             int second=secondPrice==null?64:Integer.parseInt(secondPrice.getValue());
-            if(amount<1||amount>9999||cost<1||cost>9999||second<1||second>9999)throw new NumberFormatException();
-            var target=WishlistStore.criteria(selected.target());
-            if(target.kind==SearchTarget.Kind.ENCHANTMENT){
-                int max=minecraft.level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT).get(net.minecraft.resources.Identifier.parse(target.enchantmentId)).orElseThrow().value().getMaxLevel();
-                if(amount>max){message=Text.str("merchant.level_limit",max);return;}
-                target.minLevel=amount;
-            }else target.minQuantity=amount;
+            if(cost<1||cost>9999||second<1||second>9999)throw new NumberFormatException();
+            var target=WishlistStore.criteria(draft);
+            if(book){
+                var range=EnchantmentTiers.lookup(target.enchantmentId);
+                if(!tierAnyOn&&!raw.isEmpty()&&!raw.equals("0")&&(amount<0||amount>255))throw new NumberFormatException();
+                target.minLevel=EnchantmentTiers.clamp(range,amount);
+            }else{
+                if(amount<1||amount>9999)throw new NumberFormatException();
+                target.minQuantity=amount;
+            }
             target.maxEmeraldCost=cost;target.maxSecondPayment=second;target.workstation=station.id;
             if(start){
                 if(locked()){message=Text.str("merchant.locked");return;}
@@ -157,7 +206,13 @@ public final class MerchantSearchPanel extends Screen {
             if(visible.isEmpty())g.text(font,Text.tr("picker.empty"),16,101,0xFFFFFFFF);
         }else{
             g.item(selected.icon(),16,72);g.text(font,font.plainSubstrByWidth(selected.name(),width-58),38,76,0xFFFFFFFF);
-            g.text(font,Text.tr(selected.target().kind==SearchTarget.Kind.ENCHANTMENT?"editbox.min_level":"search.quantity"),16,94,0xFFFFFFFF);
+            boolean book=selected.target().kind==SearchTarget.Kind.ENCHANTMENT;
+            g.text(font,Text.tr(book?"editbox.tier":"search.quantity"),16,94,0xFFFFFFFF);
+            if(book){
+                var range=EnchantmentTiers.lookup(selected.target().enchantmentId);
+                String hint=range==null?"":range.single()?Text.str("tier.single"):Text.str("tier.range",range.min(),range.max());
+                if(!hint.isEmpty())g.text(font,font.plainSubstrByWidth(hint,width-100),96,134,0xFFBBBBBB);
+            }
             g.text(font,Text.tr("search.max_price"),20+(width-32)/2,94,0xFFFFFFFF);
             if(secondPrice!=null)g.text(font,Text.tr("search.second_max"),16,132,0xFFFFFFFF);
             String payment=SearchNames.name(selected.target().paymentItemId,false);

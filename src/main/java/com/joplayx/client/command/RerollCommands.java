@@ -2,6 +2,7 @@ package com.joplayx.client.command;
 
 import com.joplayx.client.VillagerRerollClient;
 import com.joplayx.client.config.*;
+import com.joplayx.client.util.EnchantmentTiers;
 import com.joplayx.client.util.HotbarUtil;
 import com.joplayx.client.util.QuickSetup;
 import com.joplayx.client.util.Text;
@@ -81,11 +82,11 @@ public final class RerollCommands {
                         .then(literal("clear").executes(ctx -> { QuickSetup.clear(); return say(ctx, "cmd.villager_cleared"); })))
 
                 .then(literal("add").then(argument("enchant", IdentifierArgument.id()).suggests(ENCHANTMENTS)
-                        .executes(ctx -> add(ctx, 1, 64))
-                        .then(argument("minLevel", IntegerArgumentType.integer(1, 5))
-                                .executes(ctx -> add(ctx, IntegerArgumentType.getInteger(ctx, "minLevel"), 64))
+                        .executes(ctx -> add(ctx, -1, 64))
+                        .then(argument("tier", IntegerArgumentType.integer(0, 255))
+                                .executes(ctx -> add(ctx, IntegerArgumentType.getInteger(ctx, "tier"), 64))
                                 .then(argument("maxCost", IntegerArgumentType.integer(1, 64))
-                                        .executes(ctx -> add(ctx, IntegerArgumentType.getInteger(ctx, "minLevel"),
+                                        .executes(ctx -> add(ctx, IntegerArgumentType.getInteger(ctx, "tier"),
                                                 IntegerArgumentType.getInteger(ctx, "maxCost")))))))
                 .then(literal("remove").then(argument("enchant", IdentifierArgument.id()).suggests(TARGETS).executes(RerollCommands::remove)))
                 .then(literal("list").executes(RerollCommands::list))
@@ -171,23 +172,27 @@ public final class RerollCommands {
         return say(ctx, "cmd.pos_set", Workstation.from(cfg.workstation).block.getName(), cfg.lecternPosString());
     }
 
-    private static int add(CommandContext<FabricClientCommandSource> ctx, int minLevel, int maxCost) {
+    private static int add(CommandContext<FabricClientCommandSource> ctx, int tier, int maxCost) {
         var id = ctx.getArgument("enchant", Identifier.class);
         var mc = ctx.getSource().getClient();
         if (mc.level != null && mc.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).get(id).isEmpty())
             return fail(ctx, "cmd.unknown_enchant", id.toString());
+        var range = EnchantmentTiers.lookup(id.toString());
+        // Omit the tier argument (-1) to lock the registry max. 0 stays "any".
+        int stored = tier < 0 ? (range == null ? 1 : range.max()) : EnchantmentTiers.clamp(range, tier);
         var targets = RerollerConfig.get().targets;
         var existing = targets.stream().filter(t -> t.kind == SearchTarget.Kind.ENCHANTMENT && t.enchantmentId.equals(id.toString()))
                 .findFirst().orElse(null);
         if (existing != null) {
-            existing.minLevel = minLevel; existing.maxEmeraldCost = maxCost; existing.reset();
+            existing.minLevel = stored; existing.maxEmeraldCost = maxCost; existing.reset();
         } else {
-            var target = new RerollerConfig.EnchantTarget(id.toString(), minLevel, maxCost);
+            var target = new RerollerConfig.EnchantTarget(id.toString(), stored, maxCost);
             target.workstation = Workstation.LECTERN.id;
             targets.add(target);
         }
         RerollerConfig.save();
-        return say(ctx, existing != null ? "cmd.target_updated" : "cmd.target_added", id.toString(), minLevel, maxCost);
+        String shown = stored <= 0 ? Text.str("tier.any") : Integer.toString(stored);
+        return say(ctx, existing != null ? "cmd.target_updated" : "cmd.target_added", id.toString(), shown, maxCost);
     }
 
     private static int remove(CommandContext<FabricClientCommandSource> ctx) {

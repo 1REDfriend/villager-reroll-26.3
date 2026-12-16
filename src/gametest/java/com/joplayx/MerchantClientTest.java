@@ -58,8 +58,13 @@ public class MerchantClientTest implements FabricClientGameTest {
             click(context,"Mending");
             context.runOnClient(mc->{var fields=MerchantSearch.panel().children().stream().filter(c->c instanceof EditBox).map(c->(EditBox)c).toList();fields.get(0).setValue("2");fields.get(1).setValue("12");});
             click(context,"villager-reroll.merchant.add");
-            context.runOnClient(mc->check(RerollerConfig.get().targets.isEmpty(),"impossible book levels are rejected"));
-            context.runOnClient(mc->((EditBox)MerchantSearch.panel().children().stream().filter(c->c instanceof EditBox).findFirst().orElseThrow()).setValue("1"));
+            context.runOnClient(mc->{
+                var saved=RerollerConfig.get().targets;
+                check(saved.size()==1&&saved.getFirst().minLevel==1&&saved.getFirst().maxEmeraldCost==12,"tier above the only mending level is clamped to 1");
+                saved.clear();
+            });
+            click(context,"Mending");
+            context.runOnClient(mc->MerchantSearch.panel().children().stream().filter(c->c instanceof EditBox).map(c->(EditBox)c).toList().get(1).setValue("12"));
             click(context,"villager-reroll.merchant.start");
             context.runOnClient(mc->check(!VillagerRerollClient.CONTROLLER.running()&&RerollerConfig.get().targets.isEmpty(),"ambiguous workstation requires selection before start"));
             click(context,"villager-reroll.merchant.station");

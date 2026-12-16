@@ -187,6 +187,10 @@ public class EnchantTargetListScreen extends Screen {
 
             String payment = SearchNames.name(book ? "minecraft:emerald" : target.paymentItemId, false);
             String detail = Text.str("hud.limit_short", target.maxEmeraldCost + " " + payment);
+            if (book) {
+                var range = EnchantmentTiers.lookup(target.enchantmentId);
+                if (range != null) detail = Text.str(range.single() ? "tier.single" : "tier.range", range.min(), range.max()) + "  ·  " + detail;
+            }
             if (target.bestPrice >= 0) detail += "  ·  " + Text.str("hud.best_short", target.bestPrice + " " + payment);
             g.text(font, font.plainSubstrByWidth(detail, textWidth), textX, y + 16, MUTED);
 

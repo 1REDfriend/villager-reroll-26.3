@@ -140,9 +140,9 @@ public class RerollerConfig {
     }
 
     /**
-     * One enchantment the reroller should look for, with its own level/price criteria.
-     * A trade must meet ALL THREE (enchantment id, minLevel, maxEmeraldCost) to count
-     * as satisfying this target.
+     * One enchantment the reroller should look for, with its own tier and price criteria.
+     * A locked tier (minLevel above 0) must match that exact level. minLevel 0 matches any level.
+     * The emerald cap still has to be met either way.
      */
     public static class EnchantTarget extends SearchTarget {
 

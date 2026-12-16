@@ -21,7 +21,7 @@ public class TradePickerScreen extends Screen {
     @Override protected void init() {
         var station=Workstation.from(RerollerConfig.get().workstation);
         choices=books?TradeCatalog.enchantments().stream().map(id->new Choice(SearchNames.name(id,true),
-                SearchNames.item("minecraft:enchanted_book"),new RerollerConfig.EnchantTarget(id,1,64))).toList()
+                SearchNames.item("minecraft:enchanted_book"),new RerollerConfig.EnchantTarget(id,EnchantmentTiers.defaultTier(id),64))).toList()
                 :TradeCatalog.forStation(station).stream().filter(e->!e.item().equals("minecraft:enchanted_book"))
                 .map(e->new Choice(e.label(),SearchNames.item(e.item()),e.target())).toList();
         search=addRenderableWidget(new EditBox(font,8,28,width-16,20,Text.tr("picker.search")));
