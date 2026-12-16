@@ -39,6 +39,9 @@ public class RegressionTests {
         check(out.z>1.45,"retreat steps back past the near face");
         var clear=new AABB(0.2,64,1.8,0.8,65.8,2.4);
         check(!PlacementClearance.blocks(clear,cell),"body past the cell is clear");
+        var southHome=new AABB(0.2,64,1.7,0.8,65.8,2.3);
+        var back=PlacementClearance.retreat(southHome,cell,new Vec3(0.5,64,2.0),0.05);
+        check(back.z>1.0,"return nudge stays on the side of the saved stance");
         var home=new Vec3(0.5,64,2.1);
         check(!PlacementClearance.atFeet(overlapping,home).intersects(new AABB(cell)),"a stance beside the cell does not intersect it");
         t.record(21,1,3,1,"thorns III");

@@ -32,16 +32,18 @@ public class RerollController {
     private BlockPos workstationPos;
 
     // Auto-pickup walk. Sneaking moves ~1.3 blocks/s, so 200 ticks covers ~13 blocks.
-    private static final int MAX_WALK_TICKS = 200, PICKUP_GRACE_TICKS = 30;
+    private static final int MAX_WALK_TICKS = 200, NEAR_PICKUP_TICKS = 8;
+    /** Beyond this, vanilla will not pull the drop into the player, so walk to it at once. */
+    private static final double FAR_PICKUP_DISTANCE_SQR = 2.25;
     private static final double HOME_TOLERANCE = 0.2, ITEM_SEARCH_RADIUS = 6.0;
     private int walkTicks, walkItemId = -1, placeRetries;
     private static final int MAX_PLACE_RETRIES = 4;
     private Vec3 homePos, returnTarget;
     private float homeYaw, homePitch;
-    // Stuck handling: when blocked (a villager or a post in the way), sidestep before going on.
+    // Stuck handling: a wall in the straight line back stops the walk instead of jumping into it.
     private Vec3 lastWalkPos;
-    private int stuckTicks, sidestepTicks;
-    private boolean sidestepLeft;
+    private int stuckTicks;
+    private boolean walkStuck;
 
     /** The villager to outline: the confirmed selection, otherwise the one being rerolled. */
     public int highlightedEntityId() {
@@ -117,6 +119,8 @@ public class RerollController {
         }
         workstation = Workstation.from(cfg.workstation);
         workstationPos = cfg.lecternPos();
+        // Where the player is standing at the moment they press start. Later pickup walks return here.
+        rememberHome(client.player);
         OffersStore.clear();
         waitTicks = 0; breakTicks = 0; placeRetries = 0;
         if (client.player.containerMenu instanceof MerchantMenu) client.player.closeContainer();
@@ -209,7 +213,7 @@ public class RerollController {
                 var hand = HotbarUtil.prepare(client, player, workstation.block.asItem());
                 if (hand == null) {
                     // A drop lying nearby (e.g. after resuming) is fetched instead of giving up.
-                    if (findDropped(player, level) != null) { waitTicks = PICKUP_GRACE_TICKS; setState(RerollState.WAIT_FOR_PICKUP, "status.waiting_pickup", 0); return; }
+                    if (findDropped(player, level) != null) { waitTicks = 0; setState(RerollState.WAIT_FOR_PICKUP, "status.waiting_pickup", 0); return; }
                     pause(client, "error.no_lecterns", workstation.block.getName()); return;
                 }
                 client.gameMode.useItemOn(player, hand,
@@ -299,7 +303,8 @@ public class RerollController {
                 if (level.getBlockState(workstationPos).isAir()) {
                     client.gameMode.stopDestroyBlock();
                     waitTicks = 0;
-                    setState(RerollState.WAIT_BEFORE_RETRY, "status.lectern_broken", cfg.retryDelayTicks);
+                    // A few ticks for the drop to appear. The longer retry delay applies before placing, not before walking.
+                    setState(RerollState.WAIT_BEFORE_RETRY, "status.lectern_broken", 5);
                     return;
                 }
                 // Never destroy a replacement block placed by another player.
@@ -314,25 +319,35 @@ public class RerollController {
             }
             case WAIT_BEFORE_RETRY, WAIT_BREAK_COMPLETE -> {
                 // Trades only change once the villager loses its job. Otherwise the same offers come back.
-                if (profession(target(level)).equals("none")) {
-                    if (HotbarUtil.find(player, workstation.block.asItem()) != HotbarUtil.Location.NONE)
-                        setState(RerollState.PLACE_LECTERN, "status.attempt", 0, stats.attempts() + 1);
-                    else { waitTicks = 0; setState(RerollState.WAIT_FOR_PICKUP, "status.waiting_pickup", 0); }
+                boolean holding = HotbarUtil.find(player, workstation.block.asItem()) != HotbarUtil.Location.NONE;
+                if (holding) {
+                    if (profession(target(level)).equals("none"))
+                        setState(RerollState.PLACE_LECTERN, "status.attempt", cfg.retryDelayTicks, stats.attempts() + 1);
+                    else if (++waitTicks >= 200) pause(client, "session.job_kept");
+                    return;
                 }
-                else if (++waitTicks >= 200) pause(client, "session.job_kept");
+                var dropped = findDropped(player, level);
+                // A drop that landed out of reach will never fly into the player. Walk to it now.
+                if (dropped != null && dropped.distanceToSqr(player) > FAR_PICKUP_DISTANCE_SQR) {
+                    if (!cfg.autoPickup) { pause(client, "pickup.out_of_range", workstation.block.getName()); return; }
+                    beginItemWalk(player, dropped.getId());
+                    return;
+                }
+                if (profession(target(level)).equals("none")) {
+                    waitTicks = 0;
+                    setState(RerollState.WAIT_FOR_PICKUP, "status.waiting_pickup", 0);
+                } else if (++waitTicks >= 200) pause(client, "session.job_kept");
             }
             case WAIT_FOR_PICKUP -> {
-                // In survival the broken block drops as an item; give vanilla pickup a moment first.
                 if (HotbarUtil.find(player, workstation.block.asItem()) != HotbarUtil.Location.NONE) {
-                    setState(RerollState.PLACE_LECTERN, "status.attempt", 0, stats.attempts() + 1); return;
+                    setState(RerollState.PLACE_LECTERN, "status.attempt", cfg.retryDelayTicks, stats.attempts() + 1); return;
                 }
-                if (++waitTicks < PICKUP_GRACE_TICKS) return;
                 var dropped = findDropped(player, level);
+                boolean far = dropped != null && dropped.distanceToSqr(player) > FAR_PICKUP_DISTANCE_SQR;
+                if (!far && ++waitTicks < NEAR_PICKUP_TICKS) return;
                 if (dropped == null) { pause(client, "error.no_lecterns", workstation.block.getName()); return; }
                 if (!cfg.autoPickup) { pause(client, "pickup.out_of_range", workstation.block.getName()); return; }
-                homePos = player.position(); homeYaw = player.getYRot(); homePitch = player.getXRot();
-                walkItemId = dropped.getId(); walkTicks = 0; resetStuck();
-                setState(RerollState.WALK_TO_ITEM, "status.walking_to_item", 0, workstation.block.getName());
+                beginItemWalk(player, dropped.getId());
             }
             case WALK_TO_ITEM -> {
                 if (HotbarUtil.find(player, workstation.block.asItem()) != HotbarUtil.Location.NONE) {
@@ -344,17 +359,19 @@ public class RerollController {
                     if (other == null) { pause(client, "pickup.item_gone"); return; }
                     walkItemId = other.getId(); item = other;
                 }
-                if (++walkTicks > MAX_WALK_TICKS) { pause(client, "pickup.unreachable"); return; }
+                if (++walkTicks > MAX_WALK_TICKS || walkStuck) { pause(client, "pickup.unreachable"); return; }
                 walkToward(client, player, item.position(), 0.0);
             }
             case WALK_BACK -> {
                 if (returnTarget == null) returnTarget = returnPoint(player);
-                if (++walkTicks > MAX_WALK_TICKS) { pause(client, "pickup.cannot_return"); return; }
+                if (++walkTicks > MAX_WALK_TICKS || walkStuck) { pause(client, "pickup.cannot_return"); return; }
                 if (!walkToward(client, player, returnTarget, HOME_TOLERANCE)) return;
                 if (PlacementClearance.blocks(player.getBoundingBox(), workstationPos)) {
                     placeRetries++;
                     if (placeRetries > MAX_PLACE_RETRIES) { pause(client, "error.place_blocked"); return; }
-                    returnTarget = PlacementClearance.retreat(player.getBoundingBox(), workstationPos, homePos, clearance());
+                    // Stay on the side of the original stance. Do not aim from wherever the drop landed.
+                    returnTarget = PlacementClearance.retreat(
+                            PlacementClearance.atFeet(player.getBoundingBox(), homePos), workstationPos, homePos, clearance());
                     resetStuck();
                     return;
                 }
@@ -377,43 +394,56 @@ public class RerollController {
     }
 
     /**
-     * Faces the target and holds forward + sneak. Sneaking keeps the walk slow enough to
-     * stop on the spot and keeps the player from walking off ledges. Jumps over a one-block
-     * step. Returns true once within tolerance horizontally.
+     * Faces the target and holds forward + sneak. Sneak keeps the stop on the saved spot
+     * and off ledges. No jump and no strafe: both shove the player into a blocking block.
+     * Returns true once within tolerance horizontally.
      */
     private boolean walkToward(Minecraft client, LocalPlayer player, Vec3 target, double tolerance) {
         double dx = target.x - player.getX(), dz = target.z - player.getZ();
+        client.options.keyJump.setDown(false);
+        client.options.keyLeft.setDown(false);
+        client.options.keyRight.setDown(false);
         if (Math.sqrt(dx * dx + dz * dz) <= tolerance) return true;
         float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
         player.setYRot(yaw); player.setYHeadRot(yaw);
-        if (sidestepTicks > 0) sidestepTicks--;
-        else if (lastWalkPos != null && player.position().distanceToSqr(lastWalkPos) < 0.0004) {
-            // Not moving: sidestep, alternating sides, then head straight for the target again.
-            if (++stuckTicks >= 6) { stuckTicks = 0; sidestepTicks = 14; sidestepLeft = !sidestepLeft; }
+        if (lastWalkPos != null && player.position().distanceToSqr(lastWalkPos) < 0.0004) {
+            if (++stuckTicks >= 15) walkStuck = true;
         } else stuckTicks = 0;
         lastWalkPos = player.position();
         client.options.keyUp.setDown(true);
         client.options.keyShift.setDown(true);
-        client.options.keyLeft.setDown(sidestepTicks > 0 && sidestepLeft);
-        client.options.keyRight.setDown(sidestepTicks > 0 && !sidestepLeft);
-        client.options.keyJump.setDown(player.horizontalCollision && player.onGround() && sidestepTicks == 0);
         return false;
     }
 
-    private void resetStuck() { lastWalkPos = null; stuckTicks = 0; sidestepTicks = 0; }
+    private void resetStuck() { lastWalkPos = null; stuckTicks = 0; walkStuck = false; }
+
+    /** Feet position from the latest press of start. Pickup walks must not replace it. */
+    private void rememberHome(LocalPlayer player) {
+        homePos = player.position();
+        homeYaw = player.getYRot();
+        homePitch = player.getXRot();
+    }
+
+    private void beginItemWalk(LocalPlayer player, int itemId) {
+        if (homePos == null) rememberHome(player);
+        walkItemId = itemId;
+        walkTicks = 0;
+        resetStuck();
+        setState(RerollState.WALK_TO_ITEM, "status.walking_to_item", 0, workstation.block.getName());
+    }
 
     /** Margin past the cell. Each failed place asks for another step back. */
     private double clearance() { return 0.2 + placeRetries * 0.3; }
 
-    /** Home when standing there already clears the cell, otherwise a point outside it. */
+    /**
+     * The spot saved when start was pressed. If that body still overlaps the workstation
+     * cell, nudge straight away from the cell on that same side — never from the drop.
+     */
     private Vec3 returnPoint(LocalPlayer player) {
-        if (homePos != null) {
-            var homeBox = PlacementClearance.atFeet(player.getBoundingBox(), homePos);
-            if (!homeBox.intersects(new AABB(workstationPos).inflate(clearance()))) return homePos;
-        } else {
-            homePos = player.position(); homeYaw = player.getYRot(); homePitch = player.getXRot();
-        }
-        return PlacementClearance.retreat(player.getBoundingBox(), workstationPos, homePos, clearance());
+        if (homePos == null) rememberHome(player);
+        var homeBox = PlacementClearance.atFeet(player.getBoundingBox(), homePos);
+        if (!PlacementClearance.blocks(homeBox, workstationPos)) return homePos;
+        return PlacementClearance.retreat(homeBox, workstationPos, homePos, clearance());
     }
 
     private void stepClear(LocalPlayer player, String key) {
