@@ -1,6 +1,7 @@
 package com.joplayx;
 import com.joplayx.client.config.SearchTarget;
 import com.joplayx.client.state.SessionStats;
+import com.joplayx.client.util.BlockPath;
 import com.joplayx.client.util.EnchantmentTiers;
 import com.joplayx.client.util.PlacementClearance;
 import com.joplayx.client.util.TradeMatcher;
@@ -9,6 +10,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import com.google.gson.Gson;
 import java.util.Map;
+import java.util.Set;
 public class RegressionTests {
     private static int assertions;
     private static void check(boolean condition,String reason){assertions++;if(!condition)throw new AssertionError(reason);}
@@ -42,6 +44,11 @@ public class RegressionTests {
         var southHome=new AABB(0.2,64,1.7,0.8,65.8,2.3);
         var back=PlacementClearance.retreat(southHome,cell,new Vec3(0.5,64,2.0),0.05);
         check(back.z>1.0,"return nudge stays on the side of the saved stance");
+        var mark=new BlockPos(0,64,0);
+        check(BlockPath.center(mark).x==0.5&&BlockPath.center(mark).z==0.5,"mark is the center of the stood block");
+        var wall=Set.of(new BlockPos(1,64,0));
+        var around=BlockPath.find(mark,new BlockPos(2,64,0),p->p.getY()==64&&!wall.contains(p),8);
+        check(!around.isEmpty()&&around.getLast().equals(new BlockPos(2,64,0))&&around.stream().noneMatch(wall::contains),"path goes around a blocking block back to the mark");
         var home=new Vec3(0.5,64,2.1);
         check(!PlacementClearance.atFeet(overlapping,home).intersects(new AABB(cell)),"a stance beside the cell does not intersect it");
         t.record(21,1,3,1,"thorns III");
