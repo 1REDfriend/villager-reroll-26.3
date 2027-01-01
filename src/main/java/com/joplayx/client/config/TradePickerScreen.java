@@ -24,12 +24,21 @@ public class TradePickerScreen extends Screen {
                 SearchNames.item("minecraft:enchanted_book"),new RerollerConfig.EnchantTarget(id,EnchantmentTiers.defaultTier(id),64))).toList()
                 :TradeCatalog.forStation(station).stream().filter(e->!e.item().equals("minecraft:enchanted_book"))
                 .map(e->new Choice(e.label(),SearchNames.item(e.item()),e.target())).toList();
-        search=addRenderableWidget(new EditBox(font,8,28,width-16,20,Text.tr("picker.search")));
+        // Librarians sell books and items; every other profession only has the item list.
+        if(station==Workstation.LECTERN){
+            tab("picker.tab_books",true,width-8-2*62-2);tab("picker.tab_items",false,width-8-62);
+        }
+        search=addRenderableWidget(new EditBox(font,8,42,width-16,20,Text.tr("picker.search")));
         search.setMaxLength(128);search.setValue(query);
         search.setHint(Text.tr("picker.search"));
         search.setResponder(s->{query=s;page=0;pending=this::refresh;});
         refresh();
     }
+    private void tab(String key,boolean forBooks,int x){
+        addRenderableWidget(Button.builder(Text.tr(key),b->pending=()->minecraft.gui.setScreen(new TradePickerScreen(parent,forBooks)))
+                .bounds(x,21,62,18).build()).active=books!=forBooks;
+    }
+    private int perPage(){return Math.max(1,(height-124)/22);}
     private List<Button> rows=new ArrayList<>();
     private Button previous,next,custom,done;
     private void refresh() {
@@ -38,29 +47,30 @@ public class TradePickerScreen extends Screen {
         String q=query.toLowerCase(Locale.ROOT).trim();
         visible=choices.stream().filter(c->c.label().toLowerCase(Locale.ROOT).contains(q)||c.target().targetId().contains(q)
                 ||c.target().paymentItemId.contains(q)).toList();
-        int count=Math.max(1,(height-116)/24),from=page*count;
+        int count=perPage(),from=page*count;
         if(from>=visible.size()&&page>0){page=0;from=0;}
         for(int i=from;i<Math.min(visible.size(),from+count);i++) {
             var c=visible.get(i);String label=font.plainSubstrByWidth(c.label(),width-66);
             rows.add(addRenderableWidget(Button.builder(Component.literal(label),b->pending=()->
-                    minecraft.gui.setScreen(new TargetEditScreen(parent,c.target()))).bounds(30,54+(i-from)*24,width-38,20).build()));
+                    minecraft.gui.setScreen(new TargetEditScreen(parent,c.target()))).bounds(30,66+(i-from)*22,width-38,20).build()));
         }
-        previous=button("picker.previous",8,height-52,70,()->{page--;refresh();});previous.active=page>0;
-        next=button("picker.next",82,height-52,70,()->{page++;refresh();});next.active=from+count<visible.size();
-        custom=button("picker.custom",156,height-52,width-164,()->{
+        previous=button("picker.previous",8,height-50,70,()->{page--;refresh();});previous.active=page>0;previous.setVisible(visible.size()>count);
+        next=button("picker.next",width-78,height-50,70,()->{page++;refresh();});next.active=from+count<visible.size();next.setVisible(visible.size()>count);
+        custom=button("picker.custom",8,height-26,(width-20)/2,()->{
             var t=new RerollerConfig.EnchantTarget("",1,64);t.kind=books?SearchTarget.Kind.ENCHANTMENT:SearchTarget.Kind.ITEM;
             minecraft.gui.setScreen(new TargetEditScreen(parent,t));
         });
-        done=button("button.cancel",8,height-26,width-16,this::onClose);
+        done=button("button.cancel",12+(width-20)/2,height-26,(width-20)/2,this::onClose);
     }
     private Button button(String key,int x,int y,int w,Runnable action){return addRenderableWidget(Button.builder(Text.tr(key),b->pending=action).bounds(x,y,w,20).build());}
     @Override public void tick(){if(pending!=null){var r=pending;pending=null;r.run();}}
     @Override public void onClose(){minecraft.gui.setScreen(parent);}
     @Override public void extractRenderState(GuiGraphicsExtractor g) { int mx=g.mouseX(),my=g.mouseY(); float dt=g.partialTicks();
-        super.extractRenderState(g);g.text(font,title,8,8,0xFFFFCC66);
-        int count=Math.max(1,(height-116)/24),from=page*count;
-        for(int i=from;i<Math.min(visible.size(),from+count);i++)g.item(visible.get(i).icon(),9,56+(i-from)*24);
-        if(visible.isEmpty())g.text(font,Text.tr("picker.empty"),8,58,0xFFBBBBBB);
-        g.text(font,font.plainSubstrByWidth(Text.str("picker.note"),width-16),8,height-65,0xFFBBBBBB);
+        Ui.frame(g,font,title,width,height);super.extractRenderState(g);
+        int count=perPage(),from=page*count;
+        for(int i=from;i<Math.min(visible.size(),from+count);i++)g.item(visible.get(i).icon(),9,68+(i-from)*22);
+        if(visible.isEmpty())g.text(font,Text.tr("picker.empty"),8,72,Ui.MUTED);
+        if(visible.size()>count)g.centeredText(font,(page+1)+" / "+((visible.size()+count-1)/count),width/2,height-44,Ui.TEXT);
+        Ui.text(g,font,Text.str("picker.note"),8,26,width-16-(RerollerConfig.get().workstation.equals("lectern")?132:0),Ui.MUTED);
     }
 }

@@ -6,6 +6,7 @@ import com.joplayx.client.util.EnchantmentTiers;
 import com.joplayx.client.util.HotbarUtil;
 import com.joplayx.client.util.QuickSetup;
 import com.joplayx.client.util.Text;
+import com.joplayx.client.util.ToolRules;
 import com.joplayx.client.util.Workstation;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
@@ -22,7 +23,6 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.EntityHitResult;
 
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -74,9 +74,10 @@ public final class RerollCommands {
                 .then(literal("villager")
                         .executes(ctx -> {
                             var mc = ctx.getSource().getClient();
-                            if (!(mc.hitResult instanceof EntityHitResult)) return fail(ctx, "cmd.villager_aim");
-                            // The setup screen lets the player confirm the villager and its workstation.
-                            mc.execute(() -> QuickSetup.fromCrosshair(mc));
+                            if (mc.player == null || com.joplayx.client.util.NearbyVillagers.aimed(mc) == null
+                                    && com.joplayx.client.util.NearbyVillagers.focus(mc) == null) return fail(ctx, "cmd.villager_aim");
+                            // Asks for the workstation only when several could belong to the villager.
+                            mc.execute(() -> QuickSetup.lock(mc, false));
                             return 1;
                         })
                         .then(literal("clear").executes(ctx -> { QuickSetup.clear(); return say(ctx, "cmd.villager_cleared"); })))
@@ -117,6 +118,18 @@ public final class RerollCommands {
                 .then(literal("highlight").then(argument("enabled", BoolArgumentType.bool())
                         .executes(ctx -> toggle(ctx, "cmd.highlight", BoolArgumentType.getBool(ctx, "enabled"), v -> RerollerConfig.get().highlightVillager = v))))
 
+                .then(literal("tools").executes(ctx -> open(() -> new ToolsScreen(null))))
+                .then(literal("durability")
+                        .then(literal("off").executes(ctx -> {
+                            RerollerConfig.get().protectTools = false; RerollerConfig.save();
+                            return say(ctx, "cmd.durability_off");
+                        }))
+                        .then(argument("percent", IntegerArgumentType.integer(ToolRules.MIN_PERCENT, ToolRules.MAX_PERCENT)).executes(ctx -> {
+                            var cfg = RerollerConfig.get();
+                            cfg.protectTools = true; cfg.toolLimitPercent = IntegerArgumentType.getInteger(ctx, "percent"); RerollerConfig.save();
+                            return say(ctx, "cmd.durability", cfg.toolLimitPercent);
+                        })))
+
                 .then(literal("settings").executes(RerollCommands::settings))
                 .then(literal("config")
                         .executes(ctx -> open(() -> new EnchantTargetListScreen(null)))
@@ -146,7 +159,7 @@ public final class RerollCommands {
     }
 
     private static int help(CommandContext<FabricClientCommandSource> ctx) {
-        for (int i = 0; i <= 9; i++) ctx.getSource().sendFeedback(Text.tr("cmd.help." + i));
+        for (int i = 0; i <= 10; i++) ctx.getSource().sendFeedback(Text.tr("cmd.help." + i));
         return 1;
     }
 
@@ -227,6 +240,7 @@ public final class RerollCommands {
         say(ctx, "cmd.settings.targets", cfg.targets.size());
         say(ctx, "cmd.settings.delays", cfg.closeDelayTicks, cfg.retryDelayTicks);
         say(ctx, "cmd.settings.helpers", onOff(cfg.autoPickup), onOff(cfg.highlightVillager));
+        say(ctx, "cmd.settings.tools", cfg.protectTools ? cfg.toolLimitPercent + "%" : Text.str("cmd.off"), cfg.lockedTools.size());
         return say(ctx, "cmd.settings.hud", onOff(cfg.hudEnabled), onOff(cfg.hudDetails), Math.round(cfg.hudScale * 100));
     }
 

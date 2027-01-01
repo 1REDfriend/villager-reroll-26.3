@@ -70,11 +70,12 @@ public final class MerchantSearchPanel extends Screen {
     @Override protected void init(){
         Screens.getWidgets(merchant).removeAll(attached);attached.clear();
         int inner=width-32;
-        button("merchant.station",width-124,30,108,()->{
+        // Only useful with a choice to make. A single workstation is selected already.
+        button("merchant.station",width-134,30,118,()->{
             candidates=QuickSetup.candidates(minecraft,villager);
             selectedStation=candidates.isEmpty()?-1:(selectedStation+1)%candidates.size();
             if(selectedStation>=0)QuickSetup.preview(villager,candidates.get(selectedStation).pos());
-        });
+        }).setVisible(candidates.size()!=1);
         if(selected==null){
             choices=station==Workstation.LECTERN?TradeCatalog.enchantments().stream().map(id->new Choice(SearchNames.name(id,true),SearchNames.item("minecraft:enchanted_book"),new RerollerConfig.EnchantTarget(id,EnchantmentTiers.defaultTier(id),64))).toList()
                 :TradeCatalog.forStation(station).stream().map(e->new Choice(e.label(),SearchNames.item(e.item()),e.target())).toList();
@@ -125,8 +126,8 @@ public final class MerchantSearchPanel extends Screen {
             var choice=visible.get(i);
             rows.add(addRenderableWidget(Button.builder(Component.literal(font.plainSubstrByWidth(choice.name(),width-68)),b->pending=()->{selected=choice;message="";rebuildWidgets();}).bounds(36,98+(i-start)*22,width-52,20).build()));
         }
-        previous=button("picker.previous",16,height-28,65,()->{page--;refreshRows();});previous.active=page>0;
-        next=button("picker.next",85,height-28,65,()->{page++;refreshRows();});next.active=start+count<visible.size();
+        previous=button("picker.previous",16,height-28,65,()->{page--;refreshRows();});previous.active=page>0;previous.setVisible(visible.size()>count);
+        next=button("picker.next",85,height-28,65,()->{page++;refreshRows();});next.active=start+count<visible.size();next.setVisible(visible.size()>count);
         back=button("merchant.back",154,height-28,width-170,this::hide);
         syncWidgets();
     }
@@ -194,12 +195,11 @@ public final class MerchantSearchPanel extends Screen {
         if(minecraft.player==null || minecraft.level==null || minecraft.player.containerMenu!=merchant.getMenu() || !villager.isAlive()){hide();return;}
     }
     @Override public void extractRenderState(GuiGraphicsExtractor g) { int mx=g.mouseX(),my=g.mouseY(); float dt=g.partialTicks();
-        g.fill(8,8,width-8,height-4,0xFFF0EDE5);g.fill(10,10,width-10,height-6,0xFF202020);
-        g.text(font,title,16,16,0xFFFFCC66);
+        Ui.frame(g,font,title,8,8,width-16,height-12);
         String position=selectedStation<0?Text.str("merchant.unset"):candidates.get(selectedStation).pos().toShortString();
-        g.text(font,font.plainSubstrByWidth(station.block.getName().getString()+" · "+position,width-152),16,34,0xFFFFFFFF);
+        Ui.text(g,font,station.block.getName().getString()+" · "+position,16,34,width-156,Ui.TEXT);
         String status=locked()?Text.str("merchant.locked"):message.isEmpty()?Text.str(candidates.isEmpty()?"merchant.missing":candidates.size()>1?"merchant.ambiguous":"merchant.novice"):message;
-        g.text(font,font.plainSubstrByWidth(status,width-32),16,56,0xFFFFCC66);
+        Ui.text(g,font,status,16,56,width-32,locked()?Ui.RED:message.isEmpty()&&candidates.size()==1?Ui.MUTED:Ui.GOLD);
         if(selected==null){
             int count=Math.max(1,(height-132)/22),start=page*count;
             for(int i=start;i<Math.min(visible.size(),start+count);i++)g.item(visible.get(i).icon(),17,100+(i-start)*22);
@@ -219,6 +219,6 @@ public final class MerchantSearchPanel extends Screen {
             if(selected.target().kind==SearchTarget.Kind.ENCHANTMENT)payment=SearchNames.name("minecraft:emerald",false);
             g.text(font,font.plainSubstrByWidth(Text.str("merchant.payment",payment),width-32),16,height-68,0xFFBBBBBB);
         }
-        for(var child:children())if(child instanceof AbstractWidget widget)widget.extractRenderState(g);
+        for(var child:children())if(child instanceof AbstractWidget widget&&widget.isVisible())widget.extractRenderState(g);
     }
 }

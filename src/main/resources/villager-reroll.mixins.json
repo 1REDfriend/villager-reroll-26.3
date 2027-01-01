@@ -4,7 +4,9 @@
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"MerchantOffersPacketMixin",
-		"MinecraftGlowMixin"
+		"MinecraftGlowMixin",
+		"KeyboardHandlerMixin",
+		"MouseHandlerMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

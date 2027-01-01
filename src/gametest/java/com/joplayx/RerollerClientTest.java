@@ -76,8 +76,7 @@ public class RerollerClientTest implements FabricClientGameTest {
         context.runOnClient(mc -> {
             RerollerConfig.get().hudX = 0; RerollerConfig.get().hudY = 0;
         });
-        context.setScreen(() -> new EnchantTargetListScreen(new TitleScreen()));
-        clickWithMouse(context, "villager-reroll.hud.move");
+        context.setScreen(() -> new HudPositionScreen(new TitleScreen()));
         context.waitForScreen(HudPositionScreen.class);
         // Exercise Minecraft's input path using this version's actual left mouse button.
         context.getInput().setCursorPos(40, 40);
@@ -97,15 +96,13 @@ public class RerollerClientTest implements FabricClientGameTest {
             check(RerollerConfig.get().hudX == 1 && RerollerConfig.get().hudY == 1, "HUD clamps and persists at screen edge");
         });
         context.getInput().resizeWindow(1000, 600); context.waitTicks(2);
-        context.setScreen(() -> new EnchantTargetListScreen(new TitleScreen()));
-        clickWithMouse(context, "villager-reroll.hud.move");
+        context.setScreen(() -> new HudPositionScreen(new TitleScreen()));
         context.waitForScreen(HudPositionScreen.class);
         context.waitTick(); context.takeScreenshot("movable-hud-bottom-right");
         clickWithMouse(context, "villager-reroll.hud.reset_position");
         clickWithMouse(context, "villager-reroll.button.cancel");
         context.runOnClient(mc -> check(RerollerConfig.get().hudX == 1, "cancel discards reset"));
-        context.setScreen(() -> new EnchantTargetListScreen(new TitleScreen()));
-        clickWithMouse(context, "villager-reroll.hud.move");
+        context.setScreen(() -> new HudPositionScreen(new TitleScreen()));
         context.waitForScreen(HudPositionScreen.class);
         clickWithMouse(context, "villager-reroll.hud.reset_position");
         clickWithMouse(context, "villager-reroll.button.done");
@@ -138,10 +135,9 @@ public class RerollerClientTest implements FabricClientGameTest {
             context.setScreen(()->{
                 var mc=net.minecraft.client.Minecraft.getInstance();
                 var selected=(net.minecraft.world.entity.npc.villager.Villager)mc.level.getEntity(villager.getId());
-                return new SetupScreen(null,selected,com.joplayx.client.util.QuickSetup.candidates(mc,selected));
+                return new SetupScreen(new EnchantTargetListScreen(null),selected);
             });
             context.waitTicks(2);
-            context.clickScreenButton("villager-reroll.setup.preview");context.waitTicks(2);
             context.runOnClient(mc->{mc.player.setYRot(-90);mc.player.setXRot(10);});
             context.waitTicks(6);context.takeScreenshot("convenience-setup-preview");
             context.clickScreenButton("villager-reroll.setup.confirm");context.waitTicks(2);
@@ -252,10 +248,10 @@ public class RerollerClientTest implements FabricClientGameTest {
                 var inv=mc.player.getInventory();inv.clearContent();mc.player.getAbilities().instabuild=false;
                 var worn=new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_AXE);worn.setDamageValue(worn.getMaxDamage()-1);
                 inv.setItem(0,worn);inv.setItem(1,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE_AXE));
-                check(com.joplayx.client.util.HotbarUtil.selectBestTool(mc.player,net.minecraft.world.level.block.Blocks.LECTERN.defaultBlockState())&&mc.player.getMainHandItem().is(net.minecraft.world.item.Items.STONE_AXE),"worn tool is spared");
-                check(!com.joplayx.client.util.HotbarUtil.selectBestTool(mc.player,net.minecraft.world.level.block.Blocks.STONECUTTER.defaultBlockState()),"block that would lose its drop is refused");
+                check((com.joplayx.client.util.Tools.prepare(mc,mc.player,net.minecraft.world.level.block.Blocks.LECTERN.defaultBlockState()).result()==com.joplayx.client.util.ToolRules.Result.OK)&&mc.player.getMainHandItem().is(net.minecraft.world.item.Items.STONE_AXE),"worn tool is spared");
+                check(!(com.joplayx.client.util.Tools.prepare(mc,mc.player,net.minecraft.world.level.block.Blocks.STONECUTTER.defaultBlockState()).result()==com.joplayx.client.util.ToolRules.Result.OK),"block that would lose its drop is refused");
                 inv.setItem(2,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_PICKAXE));
-                check(com.joplayx.client.util.HotbarUtil.selectBestTool(mc.player,net.minecraft.world.level.block.Blocks.STONECUTTER.defaultBlockState())&&mc.player.getMainHandItem().is(net.minecraft.world.item.Items.IRON_PICKAXE),"correct tool is chosen for drops");
+                check((com.joplayx.client.util.Tools.prepare(mc,mc.player,net.minecraft.world.level.block.Blocks.STONECUTTER.defaultBlockState()).result()==com.joplayx.client.util.ToolRules.Result.OK)&&mc.player.getMainHandItem().is(net.minecraft.world.item.Items.IRON_PICKAXE),"correct tool is chosen for drops");
                 mc.player.getAbilities().instabuild=true;
                 RerollerConfig.get().targets.clear();RerollerConfig.get().targets.add(new RerollerConfig.EnchantTarget("minecraft:thorns",3,21));
             });

@@ -37,6 +37,12 @@ public class RerollerConfig {
                 instance.hudScaleY = com.joplayx.client.hud.RerollerHud.validScale(instance.hudScaleY);
                 if (instance.workstation == null) instance.workstation = "lectern";
                 if (instance.wishlists == null) instance.wishlists = new ArrayList<>();
+                instance.shortcuts = instance.shortcuts == null ? null : com.joplayx.client.input.Shortcuts.normalize(instance.shortcuts);
+                instance.openDistance = Double.isFinite(instance.openDistance) ? Math.clamp(instance.openDistance, 1, 16) : 4;
+                instance.closeDistance = Double.isFinite(instance.closeDistance) ? Math.clamp(instance.closeDistance, 1.5, 24) : 5;
+                instance.toolLimitPercent = Math.clamp(instance.toolLimitPercent, com.joplayx.client.util.ToolRules.MIN_PERCENT, com.joplayx.client.util.ToolRules.MAX_PERCENT);
+                if (instance.lockedTools == null) instance.lockedTools = new ArrayList<>();
+                instance.lockedTools.removeIf(t -> t == null || t.item == null || t.name == null || t.enchantments == null);
                 instance.wishlists.removeIf(p -> p == null || p.targets == null || p.name == null);
                 VillagerReroll.LOGGER.info("[Reroller] Config loaded.");
             } catch (IOException | JsonParseException e) {
@@ -50,9 +56,12 @@ public class RerollerConfig {
             }
         } else {
             instance = new Config();
+            importShortcuts();
             save();
         }
+        if (instance.shortcuts == null) { importShortcuts(); save(); }
     }
+    private static void importShortcuts() { instance.shortcuts = com.joplayx.client.input.Shortcuts.importFromControls(); }
 
     public static void save() {
         try {
@@ -80,6 +89,22 @@ public class RerollerConfig {
         public boolean autoPickup = true;
         // Outline the villager being rerolled (client-side glow only).
         public boolean highlightVillager = true;
+
+        // Tools: stop at this share of durability, or use them until they break.
+        public boolean protectTools = true;
+        public int toolLimitPercent = 5;
+        // Only these tools may be used. Empty means any tool in the hotbar.
+        public List<com.joplayx.client.util.Tools.Locked> lockedTools = new ArrayList<>();
+
+        // Nearby villagers: open the panel and the outline when close, hide both after walking away.
+        public boolean autoPanel = true;
+        public boolean autoOutline = true;
+        public double openDistance = 4;
+        public double closeDistance = 5;
+        // With several villagers nearby, follow the one being looked at before the nearest one.
+        public boolean aimFirst = true;
+        // Changed shortcuts only, as key names. Null means the old Controls keys were not imported yet.
+        public java.util.Map<String, List<String>> shortcuts;
 
         // Lectern position stored as separate ints so YACL can edit them directly
         // Integer.MIN_VALUE means "not set"

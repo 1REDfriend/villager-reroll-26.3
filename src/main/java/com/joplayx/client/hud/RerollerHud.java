@@ -2,6 +2,7 @@ package com.joplayx.client.hud;
 
 import com.joplayx.client.VillagerRerollClient;
 import com.joplayx.client.config.*;
+import com.joplayx.client.input.*;
 import com.joplayx.client.state.RerollState;
 import com.joplayx.client.util.*;
 import net.minecraft.client.DeltaTracker;
@@ -16,12 +17,34 @@ public class RerollerHud {
     public static void nextPage(){page++;}
     public static void extractRenderState(GuiGraphicsExtractor g){
         var cfg=RerollerConfig.get();var mc=Minecraft.getInstance();var state=VillagerRerollClient.CONTROLLER.getState();
-        if(!cfg.hudEnabled || state==RerollState.IDLE || mc.gui.hud.isHidden() || mc.gui.screen() instanceof HudPositionScreen)return;
+        // Near a villager the panel opens by itself and closes after walking away. A run always shows it.
+        boolean visible=cfg.autoPanel?VillagerRerollClient.CONTROLLER.running()||NearbyVillagers.focusId()!=FocusPicker.NONE:state!=RerollState.IDLE;
+        if(!cfg.hudEnabled || !visible || mc.gui.hud.isHidden())return;
+        // The mod's own screens show the same facts, so the panel would only shine through behind them.
+        if(mc.gui.screen()!=null && mc.gui.screen().getClass().getPackageName().startsWith("com.joplayx"))return;
         drawPanel(g,lines(g.guiWidth(),g.guiHeight(),false),cfg.hudX,cfg.hudY,accent());
     }
     private static int accent(){
         var state=VillagerRerollClient.CONTROLLER.getState();
+        var focus=NearbyVillagers.focus(Minecraft.getInstance());
+        if(focus!=null&&!VillagerRerollClient.CONTROLLER.running()&&state!=RerollState.FOUND){
+            if(!QuickSetup.eligible(focus))return 0xFFE08A7C;
+            if(!inSession(focus))return 0xFF8DD99B;
+        }
         return state==RerollState.FOUND?0xFF8DD99B:state==RerollState.PAUSED||state==RerollState.ERROR?0xFFE7C67A:0xFF9DBBCB;
+    }
+    /** False when the villager in focus is not the one the paused session was about. */
+    private static boolean inSession(net.minecraft.world.entity.npc.villager.Villager v){
+        return VillagerRerollClient.CONTROLLER.getState()!=RerollState.IDLE&&VillagerRerollClient.CONTROLLER.targetEntityId()==v.getId();
+    }
+    /** What the player can do with a villager that is not being rerolled. */
+    public static String readiness(net.minecraft.world.entity.npc.villager.Villager v){
+        var cfg=RerollerConfig.get();var station=NearbyVillagers.station(v);
+        if(!QuickSetup.eligible(v))return Text.str("nearby.trades_locked",v.getVillagerData().level());
+        if(QuickSetup.hasSelection()&&QuickSetup.selectedEntityId()!=v.getId())return Text.str("nearby.locked_elsewhere");
+        String id=station==null?cfg.workstation:station.id;
+        if(cfg.targets.stream().noneMatch(t->t.active()&&t.appliesTo(id)))return Text.str("nearby.no_searches");
+        return Text.str("nearby.ready",Shortcuts.label(Shortcut.START_STOP));
     }
     /** The same layout is used by the HUD, positioning preview, and size calculations. */
     public static List<String> lines(int screenWidth,int screenHeight,boolean preview){
@@ -38,19 +61,38 @@ public class RerollerHud {
         String status=found?Text.str("hud.found"):paused?Text.str("hud.paused"):preview?Text.str("hud.running"):controller.getStatusMessage();
         long seconds=preview?45:controller.getElapsedSeconds();
         String time=String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60);
-        String configKey=VillagerRerollClient.openConfigKey.getTranslatedKeyMessage().getString();
-        String toggleKey=VillagerRerollClient.startStopKey.getTranslatedKeyMessage().getString();
+        String configKey=Shortcuts.label(Shortcut.OPEN_CONFIG);
+        String toggleKey=Shortcuts.label(Shortcut.START_STOP);
         String controls=found?Text.str("hud.review",configKey):Text.str(paused?"hud.resume_controls":"hud.pause_controls",toggleKey,configKey);
-        var result=new ArrayList<>(List.of(Text.str("hud.header"),status,Text.str("hud.stats",preview?12:controller.getAttempts(),time)));
-        if(!cfg.hudDetails){result.add(controls);return result;}
+        String header=Text.str("hud.header"),stats=Text.str("hud.stats",preview?12:controller.getAttempts(),time);
+        var focus=preview?null:NearbyVillagers.focus(Minecraft.getInstance());
+        boolean nearby=focus!=null&&!controller.running()&&!found&&!inSession(focus);
+        // A found trade belongs to the villager it was found on, not to the one standing nearby now.
+        if(focus!=null&&(!found||inSession(focus))){
+            boolean locked=QuickSetup.selectedEntityId()==focus.getId();
+            header=NearbyVillagers.name(focus)+(locked?" · "+Text.str("nearby.locked"):"");
+        }
+        if(nearby){
+            var job=NearbyVillagers.station(focus);String id=job==null?cfg.workstation:job.id;
+            status=readiness(focus);
+            stats=NearbyVillagers.distance(Minecraft.getInstance(),focus).getString()+"  |  "
+                    +Text.str("nearby.searches",cfg.targets.stream().filter(t->t.active()&&t.appliesTo(id)).count());
+            controls=Text.str("nearby.controls",toggleKey,configKey);
+        }
+        var result=new ArrayList<>(List.of(header,status,stats));
+        if(!cfg.hudDetails){
+            result.add(controls);
+            if(nearby&&QuickSetup.eligible(focus)&&!QuickSetup.hasSelection())result.add(Text.str("nearby.lock_hint",Shortcuts.label(Shortcut.SELECT_VILLAGER)));
+            return result;
+        }
         if(paused&&!preview)result.set(1,status+": "+controller.getStatusMessage());
         var station=Workstation.from(cfg.workstation);
         result.add(station.block.getName().getString()+(cfg.lecternPos()==null?"":" · "+cfg.lecternPos().toShortString()));
         result.clear();
-        result.add(Text.str("hud.header")+" | "+status);
-        result.add(Text.str("hud.stats",preview?12:controller.getAttempts(),time)+" | "+station.block.getName().getString()
+        result.add(header+" | "+status);
+        result.add(stats+" | "+station.block.getName().getString()
                 +(cfg.lecternPos()==null?"":" · "+cfg.lecternPos().toShortString()));
-        if(paused&&!preview)result.addAll(wrap(controller.getStatusMessage(),logicalWidth(screenWidth)-12));
+        if(paused&&!preview&&!nearby)result.addAll(wrap(controller.getStatusMessage(),logicalWidth(screenWidth)-12));
         int capacity=Math.max(1,(screenHeight-20)/10-result.size()-1);
         var targets=cfg.targets.stream().filter(t->t.appliesTo(cfg.workstation)).toList();
         var pages=new ArrayList<List<String>>();var current=new ArrayList<String>();int entries=0,foundPage=-1;
@@ -68,7 +110,7 @@ public class RerollerHud {
             lastFound=signature.toString();
         }
         page=Math.floorMod(page,pages.size());result.addAll(pages.get(page));
-        String nextKey=VillagerRerollClient.nextHudPageKey.getTranslatedKeyMessage().getString();
+        String nextKey=Shortcuts.label(Shortcut.NEXT_HUD_PAGE);
         result.add((pages.size()>1?Text.str("hud.page",page+1,pages.size(),nextKey)+" | ":"")+controls);
         return result;
     }

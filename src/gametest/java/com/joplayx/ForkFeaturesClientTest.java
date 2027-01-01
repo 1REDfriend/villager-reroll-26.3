@@ -118,6 +118,25 @@ public class ForkFeaturesClientTest implements FabricClientGameTest {
             context.runOnClient(mc -> {
                 String expected = com.joplayx.client.util.Text.str("pickup.out_of_range", Blocks.LECTERN.getName());
                 check(VillagerRerollClient.CONTROLLER.getStatusMessage().equals(expected), "pause explains the drop is out of range");
+            });
+
+            // 4. With auto pickup off, standing in the workstation's cell pauses too. The mod must not move the player.
+            var standing = context.computeOnClient(mc -> mc.player.position());
+            world.getServer().runOnServer(server -> {
+                var inv = world.getConnection().getServerPlayer().getInventory();
+                inv.clearContent();
+                inv.setItem(0, new ItemStack(Items.LECTERN));
+            });
+            context.waitFor(mc -> HotbarUtil.find(mc.player, Items.LECTERN) == HotbarUtil.Location.HOTBAR);
+            context.runOnClient(mc -> {
+                RerollerConfig.get().setLecternPos(mc.player.blockPosition());
+                VillagerRerollClient.CONTROLLER.resume(mc);
+            });
+            context.waitFor(mc -> VillagerRerollClient.CONTROLLER.getState() == RerollState.PAUSED, 200);
+            context.runOnClient(mc -> {
+                String expected = com.joplayx.client.util.Text.str("pickup.standing_in_way", Blocks.LECTERN.getName());
+                check(VillagerRerollClient.CONTROLLER.getStatusMessage().equals(expected), "pause explains the player is in the way");
+                check(mc.player.position().distanceTo(standing) < 0.05, "player is not moved with auto pickup off");
                 RerollerConfig.get().autoPickup = true;
             });
         }

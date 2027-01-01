@@ -1,6 +1,7 @@
 package com.joplayx.client.state;
 
-import com.joplayx.client.VillagerRerollClient;
+import com.joplayx.client.input.Shortcut;
+import com.joplayx.client.input.Shortcuts;
 import com.joplayx.client.config.*;
 import com.joplayx.client.util.*;
 import net.minecraft.client.Minecraft;
@@ -43,8 +44,12 @@ public class RerollController {
     private Vec3 homePos;
     private float homeYaw, homePitch;
 
-    /** The villager to outline: the confirmed selection, otherwise the one being rerolled. */
+    public int targetEntityId() { return targetEntityId; }
+    /** The villager to outline: the one being rerolled, otherwise the one the nearby panel shows. */
     public int highlightedEntityId() {
+        if (NearbyVillagers.previewId() != -1) return NearbyVillagers.previewId();
+        if (running()) return targetEntityId;
+        if (RerollerConfig.get().autoOutline) return NearbyVillagers.focusId();
         if (QuickSetup.hasSelection()) return QuickSetup.selectedEntityId();
         return running() || state == RerollState.FOUND ? targetEntityId : -1;
     }
@@ -104,6 +109,18 @@ public class RerollController {
         if (!sessionStarted) { stats.reset(); sessionStarted = true; }
         if (sessionWorld != client.level) { targetUuid = null; targetEntityId = -1; }
         sessionWorld = client.level;
+        // Without a lock, start on the villager the player is looking at or the one the nearby panel shows.
+        if (!QuickSetup.hasSelection()) {
+            var aimed = NearbyVillagers.aimed(client);
+            var chosen = NearbyVillagers.focus(client);
+            // The panel only follows villagers with a job. One without a job has to be looked at.
+            if (aimed != null && QuickSetup.eligible(aimed) && (chosen == null || !NearbyVillagers.employed(aimed))) chosen = aimed;
+            if (chosen != null) {
+                if (!QuickSetup.eligible(chosen)) { pause(client, "setup.ineligible"); return; }
+                if (!QuickSetup.pairWorkstation(client, chosen)) { pause(client, "setup.choose_workstation", Shortcuts.label(Shortcut.SELECT_VILLAGER)); return; }
+                targetUuid = chosen.getUUID(); targetEntityId = chosen.getId();
+            }
+        }
         if (cfg.targets.stream().filter(t -> t.appliesTo(cfg.workstation)).filter(SearchTarget::active).anyMatch(t -> t.targetId().isBlank())) {
             pause(client, "search.invalid"); return;
         }
@@ -176,7 +193,7 @@ public class RerollController {
         switch (state) {
             case PRE_CHECK -> {
                 if (cfg.targets.stream().filter(t -> t.appliesTo(cfg.workstation)).noneMatch(SearchTarget::active)) { pause(client, "error.no_targets"); return; }
-                if (workstationPos == null) { pause(client, "error.no_position", VillagerRerollClient.setPositionKey.getTranslatedKeyMessage()); return; }
+                if (workstationPos == null) { pause(client, "error.no_position", Shortcuts.label(Shortcut.SELECT_VILLAGER)); return; }
                 Villager v = QuickSetup.hasSelection() ? QuickSetup.selected(client) : target(level);
                 // Never move on to a different villager without the player knowing.
                 if(v==null && QuickSetup.hasSelection()) { QuickSetup.clear(); pause(client,"setup.selection_lost"); return; }
@@ -204,7 +221,7 @@ public class RerollController {
                 if (!level.getBlockState(workstationPos).isAir()) { pause(client, "error.position_blocked"); return; }
                 if (PlacementClearance.blocks(player.getBoundingBox(), workstationPos)) {
                     if (placeRetries >= MAX_PLACE_RETRIES) { pause(client, "error.place_blocked"); return; }
-                    stepClear(player, "status.stepping_clear");
+                    leaveWorkstationCell(client, player);
                     return;
                 }
                 // Hotbar, offhand or main inventory; deeper stacks are swapped into the hotbar.
@@ -233,7 +250,7 @@ public class RerollController {
                             ? "error.place_blocked" : "error.place_failed");
                     return;
                 }
-                if (PlacementClearance.blocks(player.getBoundingBox(), workstationPos)) stepClear(player, "status.stepping_clear");
+                if (PlacementClearance.blocks(player.getBoundingBox(), workstationPos)) leaveWorkstationCell(client, player);
                 else setState(RerollState.PLACE_LECTERN, "status.placing_lectern", 2);
             }
             case WAIT_FOR_PROFESSION -> {
@@ -308,8 +325,15 @@ public class RerollController {
                 // Never destroy a replacement block placed by another player.
                 if (!level.getBlockState(workstationPos).is(workstation.block)) { pause(client, "error.position_blocked"); return; }
                 if (breakTicks++ == 0) {
-                    if (!HotbarUtil.selectBestTool(player, level.getBlockState(workstationPos))) {
-                        pause(client, "error.no_safe_tool", workstation.block.getName()); return;
+                    var tool = Tools.prepare(client, player, level.getBlockState(workstationPos));
+                    switch (tool.result()) {
+                        case WORN -> {
+                            var stack = player.getInventory().getItem(tool.slot());
+                            pause(client, "tool.worn", stack.getHoverName(), Tools.left(stack), stack.getMaxDamage()); return;
+                        }
+                        case LOCKED_MISSING -> { pause(client, "tool.locked_missing", workstation.block.getName()); return; }
+                        case NONE -> { pause(client, "error.no_safe_tool", workstation.block.getName()); return; }
+                        case OK -> {}
                     }
                     client.gameMode.startDestroyBlock(workstationPos, Direction.UP);
                 } else client.gameMode.continueDestroyBlock(workstationPos, Direction.UP);
@@ -435,6 +459,12 @@ public class RerollController {
         walkTicks = 0;
         resetStuck();
         setState(RerollState.WALK_TO_ITEM, "status.walking_to_item", 0, workstation.block.getName());
+    }
+
+    /** Walks out of the workstation's cell, or pauses when automated movement is turned off. */
+    private void leaveWorkstationCell(Minecraft client, LocalPlayer player) {
+        if (!RerollerConfig.get().autoPickup) { pause(client, "pickup.standing_in_way", workstation.block.getName()); return; }
+        stepClear(player, "status.stepping_clear");
     }
 
     private void stepClear(LocalPlayer player, String key) {

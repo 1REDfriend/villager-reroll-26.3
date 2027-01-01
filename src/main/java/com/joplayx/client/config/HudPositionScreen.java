@@ -80,7 +80,9 @@ public class HudPositionScreen extends Screen {
             for(int y:new int[]{6,canvasHeight()/2,canvasHeight()-6})g.fill(6,y,width-6,y+1,0x669DBBCB);
         }
         withDraft(()->{RerollerHud.drawPanel(g,RerollerHud.lines(width,canvasHeight(),true,scale),px,py,0xFF9DBBCB,canvasHeight(),scale);return null;});
-        g.text(font,font.plainSubstrByWidth(Text.str(snap?"hud.snap_hint":"hud.drag_hint"),width-16),8,height-92,0xFFFFFFFF);
+        g.fill(0,height-98,width,height,0xF014181D);g.fill(0,height-98,width,height-97,0xFF3C4652);
+        String hint=Ui.fit(font,Text.str(snap?"hud.snap_hint":"hud.drag_hint"),width-16);
+        g.text(font,hint,(width-font.width(hint))/2,height-91,Ui.TEXT);
         for(var child:children())if(child instanceof Button b)b.extractRenderState(g);
     }
 }

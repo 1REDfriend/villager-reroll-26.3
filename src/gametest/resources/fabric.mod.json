@@ -5,6 +5,7 @@
   "environment": "client",
   "entrypoints": {
     "fabric-client-gametest": [
+      "com.joplayx.TradingHallClientTest",
       "com.joplayx.HudScaleClientTest",
       "com.joplayx.DetailedHudClientTest",
       "com.joplayx.MerchantClientTest",

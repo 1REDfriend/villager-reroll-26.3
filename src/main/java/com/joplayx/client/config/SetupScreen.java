@@ -2,69 +2,120 @@ package com.joplayx.client.config;
 
 import com.joplayx.client.util.*;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.item.ItemStack;
+
 import java.util.List;
 
+/** Manual selection: one card per nearby villager. The chosen one is outlined in the world beside the panel. */
 public class SetupScreen extends Screen {
+    private static final int ROW = 30, TOP = 24, SEARCH_DISTANCE = 8;
     private final Screen parent;
-    private final Villager villager;
-    private final List<QuickSetup.Candidate> candidates;
-    private int page, selected=-1;
-    private boolean preview;
-    private int previewTicks;
+    private Villager selected;
+    private List<QuickSetup.Candidate> stations = List.of();
+    private int station;
+    private Button stationButton, confirm;
     private Runnable pending;
-    private String error="";
-    public SetupScreen(Screen parent,Villager v,List<QuickSetup.Candidate> candidates) {
-        super(Text.tr("setup.title"));this.parent=parent;villager=v;this.candidates=candidates;
-        if(candidates.size()==1) selected=0;
+    private String error = "";
+
+    public SetupScreen(Screen parent, Villager preferred) {
+        super(Text.tr("setup.title")); this.parent = parent; selected = preferred;
     }
+    private int panelWidth() { return Math.min(250, width - 4); }
+
     @Override protected void init() {
-        if(preview){
-            add("setup.confirm",8,height-28,(width-20)/2,this::confirm);
-            add("picker.previous",12+(width-20)/2,height-28,(width-20)/2,()->{preview=false;rebuildWidgets();});
-            return;
-        }
-        int rows=Math.max(1,(height-120)/24),from=page*rows;
-        for(int i=from;i<Math.min(candidates.size(),from+rows);i++) {
-            final int index=i;var c=candidates.get(i);var p=c.pos();
-            String name=(selected==i?"✓ ":"")+c.station().block.getName().getString()+"  "+p.getX()+", "+p.getY()+", "+p.getZ();
-            addRenderableWidget(Button.builder(net.minecraft.network.chat.Component.literal(name),b->pending=()->{
-                selected=index;QuickSetup.preview(villager,c.pos());rebuildWidgets();
-            }).bounds(8,66+(i-from)*24,width-16,20).build());
-        }
-        add("picker.previous",8,height-48,68,()->{page=Math.max(0,page-1);rebuildWidgets();}).active=page>0;
-        add("picker.next",80,height-48,68,()->{page++;rebuildWidgets();}).active=from+rows<candidates.size();
-        add("setup.preview",width-156,height-48,148,()->{
-            if(selected>=0){QuickSetup.preview(villager,candidates.get(selected).pos());preview=true;rebuildWidgets();}
-        }).active=selected>=0;
-        add("setup.confirm",8,height-24,(width-20)/2,this::confirm).active=selected>=0;
-        add("button.cancel",12+(width-20)/2,height-24,(width-20)/2,this::onClose);
+        var villagers = minecraft.level == null ? List.<Villager>of() : NearbyVillagers.around(minecraft, SEARCH_DISTANCE);
+        if (selected == null || !villagers.contains(selected))
+            selected = villagers.stream().filter(QuickSetup::eligible).findFirst().orElse(null);
+        int w = panelWidth(), half = (w - 16) / 2;
+        var list = addRenderableWidget(new VillagerList(w - 4, Math.max(ROW, height - TOP - 78)));
+        list.setX(4);
+        for (var villager : villagers) list.add(villager);
+        stationButton = addRenderableWidget(Button.builder(Component.empty(), b -> pending = () -> {
+            station = (station + 1) % stations.size(); showStation();
+        }).bounds(8, height - 50, w - 12, 20).build());
+        confirm = addRenderableWidget(Button.builder(Text.tr("setup.confirm"), b -> pending = this::confirm).bounds(8, height - 26, half, 20).build());
+        addRenderableWidget(Button.builder(Text.tr("button.cancel"), b -> pending = this::onClose).bounds(12 + half, height - 26, half, 20).build());
+        select(selected);
     }
-    private void confirm(){
-        if(selected>=0&&QuickSetup.confirm(minecraft,villager,candidates.get(selected))) minecraft.gui.setScreen(new EnchantTargetListScreen(parent));
-        else {error=Text.str("setup.changed");preview=false;rebuildWidgets();}
+    private void select(Villager villager) {
+        selected = villager; error = "";
+        NearbyVillagers.preview(villager == null ? FocusPicker.NONE : villager.getId());
+        stations = villager == null || !QuickSetup.eligible(villager) ? List.of() : QuickSetup.candidates(minecraft, villager);
+        var best = villager == null || stations.isEmpty() ? null : QuickSetup.resolve(minecraft, villager);
+        station = Math.max(0, stations.indexOf(best));
+        showStation();
     }
-    private Button add(String key,int x,int y,int w,Runnable action) {
-        return addRenderableWidget(Button.builder(Text.tr(key),b->pending=action).bounds(x,y,w,20).build());
+    /** Which workstation goes with the villager. Clicking steps through the others nearby. */
+    private void showStation() {
+        boolean any = !stations.isEmpty();
+        confirm.active = any;
+        stationButton.setVisible(any);
+        stationButton.active = stations.size() > 1;
+        if (!any) return;
+        var c = stations.get(station);
+        stationButton.setMessage(Text.tr(stations.size() > 1 ? "setup.station_choice" : "setup.station",
+                c.station().block.getName(), c.pos().toShortString(), station + 1, stations.size()));
+        QuickSetup.preview(selected, c.pos());
     }
-    @Override public void tick(){if(pending!=null){var r=pending;pending=null;r.run();}if(preview&&selected>=0&&previewTicks++%40==0)QuickSetup.preview(villager,candidates.get(selected).pos());}
-    @Override public boolean isPauseScreen(){return false;}
-    @Override public boolean isInGameUi(){return preview;}
-    @Override public void onClose(){minecraft.gui.setScreen(parent);}
-    @Override public void extractRenderState(GuiGraphicsExtractor g) { int mx=g.mouseX(),my=g.mouseY(); float dt=g.partialTicks();
-        if(preview){
-            g.fill(4,4,width-4,26,0xCC101418);
-            g.text(font,font.plainSubstrByWidth(Text.str("setup.preview_note"),width-16),8,10,0xFFFFFFFF);
-            for(var child:children())if(child instanceof Button b)b.extractRenderState(g);
-            return;
-        }
+    private void confirm() {
+        if (selected != null && !stations.isEmpty() && QuickSetup.confirm(minecraft, selected, stations.get(station)))
+            minecraft.gui.setScreen(parent);
+        else { rebuildWidgets(); error = Text.str("setup.changed"); }
+    }
+    @Override public void tick() { if (pending != null) { var action = pending; pending = null; action.run(); } }
+    @Override public boolean isPauseScreen() { return false; }
+    @Override public boolean isInGameUi() { return true; }
+    @Override public void removed() { NearbyVillagers.preview(FocusPicker.NONE); }
+    @Override public void onClose() { minecraft.gui.setScreen(parent); }
+    /** The world stays sharp, because the outline out there is what identifies the villager. */
+    @Override public void extractBackground(GuiGraphicsExtractor g) {}
+    @Override public void extractRenderState(GuiGraphicsExtractor g) {
+        int w = panelWidth();
+        Ui.frame(g, font, title, 2, 2, w, height - 4);
         super.extractRenderState(g);
-        g.text(font,title,8,8,0xFFFFCC66);
-        String line=Text.str(candidates.isEmpty()?"setup.none":"setup.note");
-        g.text(font,font.plainSubstrByWidth(line,width-16),8,26,0xFFFFFFFF);
-        g.text(font,font.plainSubstrByWidth(Text.str("setup.ownership"),width-16),8,40,0xFFBBBBBB);
-        if(!error.isEmpty())g.text(font,font.plainSubstrByWidth(error,width-16),8,54,0xFFFF7777);
+        Ui.primary(g, confirm);
+        String note = !error.isEmpty() ? error : selected == null ? Text.str("setup.none_nearby")
+                : !QuickSetup.eligible(selected) ? Text.str("setup.ineligible") : stations.isEmpty() ? Text.str("setup.none")
+                : Text.str(stations.size() > 1 ? "setup.check_marker" : "setup.note");
+        Ui.text(g, font, note, 8, height - 64, w - 12, error.isEmpty() && confirm.active ? Ui.MUTED : Ui.GOLD);
+    }
+
+    private class VillagerList extends ObjectSelectionList<Row> {
+        VillagerList(int w, int h) { super(SetupScreen.this.minecraft, w, h, TOP, ROW); }
+        void add(Villager v) { addEntry(new Row(v)); }
+        @Override public int getRowWidth() { return width - 16; }
+        // Also reached with the arrow keys.
+        @Override public void setSelected(Row row) {
+            super.setSelected(row);
+            if (row != null && row.villager != selected) pending = () -> select(row.villager);
+        }
+        @Override protected int scrollBarX() { return getX() + width - 6; }
+    }
+    private class Row extends ObjectSelectionList.Entry<Row> {
+        private final Villager villager;
+        Row(Villager villager) { this.villager = villager; }
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) { pending = () -> select(villager); return true; }
+        @Override public void extractContent(GuiGraphicsExtractor g, boolean hovered) {
+            int x = getContentX(), y = getContentY(), w = getContentWidth(), h = ROW - 4;
+            boolean chosen = villager == selected, usable = QuickSetup.eligible(villager);
+            Ui.card(g, x, y, w, h);
+            if (chosen || hovered) g.outline(x, y, w, h, chosen ? Ui.GREEN : Ui.MUTED);
+            var job = NearbyVillagers.station(villager);
+            if (job != null) g.item(new ItemStack(job.block.asItem()), x + 5, y + 5);
+            String distance = NearbyVillagers.distance(minecraft, villager).getString();
+            boolean locked = QuickSetup.selectedEntityId() == villager.getId();
+            Ui.text(g, font, NearbyVillagers.name(villager) + (locked ? " · " + Text.str("nearby.locked") : ""),
+                    x + 26, y + 4, w - 36 - font.width(distance), usable ? Ui.TEXT : Ui.MUTED);
+            g.text(font, distance, x + w - 5 - font.width(distance), y + 4, Ui.MUTED);
+            String state = usable ? Text.str(job == null ? "setup.state_unemployed" : "setup.state_ready")
+                    : Text.str("nearby.trades_locked", villager.getVillagerData().level());
+            Ui.text(g, font, state, x + 26, y + 15, w - 31, usable ? Ui.GREEN : Ui.RED);
+        }
+        @Override public Component getNarration() { return Component.literal(NearbyVillagers.name(villager)); }
     }
 }

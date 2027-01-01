@@ -7,10 +7,7 @@ public class ModMenuIntegration implements ModMenuApi {
 
     @Override
     public ConfigScreenFactory<?> getModConfigScreenFactory() {
-        // Enchantment targets are the thing you edit constantly, so that screen
-        // IS the config entry point now instead of being one button buried in a
-        // YACL category. Everything else (lectern, timing, display) is one
-        // "More Settings" click away from there.
-        return EnchantTargetListScreen::new;
+        // Every setting in one place. The search list is one click away at the top of it.
+        return RerollerConfigScreen::create;
     }
 }

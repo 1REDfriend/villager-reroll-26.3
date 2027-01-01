@@ -14,7 +14,7 @@ public class TargetEditScreen extends Screen {
     private final Screen parent;
     private final RerollerConfig.EnchantTarget target;
     private EditBox id, level, price, payment, second, secondPrice;
-    private Button tierMinus, tierPlus, tierAny;
+    private Button tierMinus, tierPlus, tierAny, done;
     private String tierHint = "";
     private boolean tierAnyOn;
     private String lastTierId = "";
@@ -77,12 +77,19 @@ public class TargetEditScreen extends Screen {
         if(payment!=null) payment.setResponder(s->suggest(payment,s,itemIds()));
         if(second!=null) second.setResponder(s->suggest(second,s,itemIds()));
         int bw=(width-24)/3;
-        button("search.continue",8,height-66,bw,()->finish(SearchTarget.Status.ACTIVE,false));
-        button("search.acquired",12+bw,height-66,bw,()->finish(SearchTarget.Status.ACQUIRED,false));
-        button("search.ignore",16+2*bw,height-66,bw,()->finish(SearchTarget.Status.IGNORED,false));
-        button("search.reset",8,height-42,bw,()->finish(SearchTarget.Status.ACTIVE,true));
-        button("button.done",12+bw,height-42,bw,()->{if(save()) minecraft.gui.setScreen(parent);});
-        button("button.cancel",16+2*bw,height-42,bw,()->minecraft.gui.setScreen(parent));
+        // Status actions only appear when they can do something: with a saved offer, or on an existing search.
+        if(target.bestPrice>=0) {
+            int sw=(width-28)/4;
+            button("search.continue",8,height-52,sw,()->finish(SearchTarget.Status.ACTIVE,false));
+            button("search.acquired",12+sw,height-52,sw,()->finish(SearchTarget.Status.ACQUIRED,false));
+            button("search.ignore",16+2*sw,height-52,sw,()->finish(SearchTarget.Status.IGNORED,false));
+            button("search.reset",20+3*sw,height-52,sw,()->finish(SearchTarget.Status.ACTIVE,true));
+        } else if(RerollerConfig.get().targets.contains(target)) {
+            if(target.active()) button("search.pause",8,height-52,bw,()->finish(SearchTarget.Status.IGNORED,false));
+            else button("search.reactivate",8,height-52,bw,()->finish(SearchTarget.Status.ACTIVE,false));
+        }
+        done=button("button.done",8,height-26,2*bw+4,()->{if(save()) minecraft.gui.setScreen(parent);});
+        button("button.cancel",16+2*bw,height-26,bw,()->minecraft.gui.setScreen(parent));
         initialized=true;
     }
     private List<String> itemIds() { return BuiltInRegistries.ITEM.keySet().stream().map(Object::toString).sorted().toList(); }
@@ -92,8 +99,8 @@ public class TargetEditScreen extends Screen {
         box.setMaxLength(256); box.setValue(value);
         return addRenderableWidget(box);
     }
-    private void button(String key,int x,int y,int w,Runnable action) {
-        addRenderableWidget(Button.builder(Text.tr(key),b->pending=action).bounds(x,y,w,20).build());
+    private Button button(String key,int x,int y,int w,Runnable action) {
+        return addRenderableWidget(Button.builder(Text.tr(key),b->pending=action).bounds(x,y,w,20).build());
     }
     private Button stepper(String key,int x,Runnable action) {
         return addRenderableWidget(Button.builder(Text.tr(key),b->pending=action).bounds(x,66,20,20).build());
@@ -254,10 +261,11 @@ public class TargetEditScreen extends Screen {
     }
     @Override public void onClose() {minecraft.gui.setScreen(parent);}
     @Override public void extractRenderState(GuiGraphicsExtractor g) { int mx=g.mouseX(),my=g.mouseY(); float dt=g.partialTicks();
+        Ui.frame(g,font,title,width,height);
         super.extractRenderState(g);
-        g.text(font,title,8,6,0xFFFFAA00);
-        for(var label:labels)g.text(font,font.plainSubstrByWidth(Text.str(label.key()),(width-24)/2),label.x(),label.y(),0xFFAAAAAA);
-        String result=target.bestPrice<0?Text.str("search.no_best"):Text.str("search.best",target.bestPrice,target.bestQuantity);
+        Ui.primary(g,done);
+        for(var label:labels)g.text(font,font.plainSubstrByWidth(Text.str(label.key()),(width-24)/2),label.x(),label.y(),Ui.MUTED);
+        String result=target.bestPrice<0?"":Text.str("search.best",target.bestPrice,target.bestQuantity);
         if(target.kind==SearchTarget.Kind.ENCHANTMENT && target.bestPrice==1) result+=" | "+Text.str("search.lowest");
         if(!tierHint.isEmpty())g.text(font,font.plainSubstrByWidth(tierHint,width-80),76,96,0xFFAAAAAA);
         if(target.kind==SearchTarget.Kind.ENCHANTMENT && target.vanillaBaseMinimum>0) {
@@ -265,8 +273,7 @@ public class TargetEditScreen extends Screen {
             g.text(font,font.plainSubstrByWidth(Text.str(key,target.vanillaBaseMinimum),width-16),8,114,0xFF88DD88);
             g.text(font,font.plainSubstrByWidth(Text.str("search.base_note"),width-16),8,128,0xFFAAAAAA);
         }
-        g.text(font,font.plainSubstrByWidth(error.isEmpty()?result:error,width-16),8,height-78,error.isEmpty()?0xFFFFCC66:0xFFFF5555);
-        g.text(font,font.plainSubstrByWidth(Text.str("search.help"),width-16),8,height-14,0xFFAAAAAA);
+        g.text(font,font.plainSubstrByWidth(error.isEmpty()?result:error,width-16),8,height-64,error.isEmpty()?Ui.GOLD:Ui.RED);
         layoutSuggestions();
         if(!suggestions.isEmpty()) {
             g.fill(dropdownX-1,dropdownY-1,dropdownX+dropdownW+1,dropdownY+suggestions.size()*20+1,0xFF222222);

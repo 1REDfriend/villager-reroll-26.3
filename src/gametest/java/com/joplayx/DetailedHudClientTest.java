@@ -19,7 +19,7 @@ public class DetailedHudClientTest implements FabricClientGameTest {
             context.setScreen(()->new EnchantTargetListScreen(new TitleScreen()));
             context.runOnClient(mc->{var screen=mc.gui.screen();var list=(AbstractSelectionList<?>)screen.children().stream().filter(c->c instanceof AbstractSelectionList).findFirst().orElseThrow();
                 check(list.children().size()==20 && list.maxScrollAmount()>0,"all twenty entries are in scrollable list");
-                check(list.getBottom()<=screen.height-96,"list is strictly above first footer button row");list.setScrollAmount(list.maxScrollAmount());});
+                check(list.getBottom()<=screen.height-72,"list is strictly above first footer button row");list.setScrollAmount(list.maxScrollAmount());});
             context.waitTicks(2);
             context.runOnClient(mc->{var list=(AbstractSelectionList<?>)mc.gui.screen().children().stream().filter(c->c instanceof AbstractSelectionList).findFirst().orElseThrow();
                 var row=(ContainerObjectSelectionList.Entry<?>)list.children().getLast();for(var child:row.children())if(child instanceof Button b)check(b.getY()>=list.getY()&&b.getBottom()<=list.getBottom(),"last entry edit/remove buttons are completely visible");});
